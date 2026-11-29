@@ -18,6 +18,8 @@
 
 QString RunnerSpec::pinnedVersion() const
 {
+    if (isLocal())
+        return QStringLiteral("local");
     if (install == Install::ReleaseAsset)
         return releaseTag;
     if (buildsFromArchive())
@@ -86,6 +88,8 @@ bool RunnerSpec::isPinned() const
     case Install::Bundled: return false; // it ships with the launcher: there is nothing to install
     case Install::ReleaseAsset: return !releaseTag.isEmpty() && !assetName.isEmpty() && assetSha256.size() == 64;
     case Install::BuildFromSource:
+        if (!localSource.isEmpty())
+            return true;
         return buildsFromArchive() ? !releaseTag.isEmpty() && !assetName.isEmpty() && !assetUrl.isEmpty() && assetSha256.size() == 64
                                    : commit.size() == 40;
     }
@@ -101,6 +105,8 @@ QString RunnerSpec::downloadUrl() const
 
 QString RunnerSpec::sourceLabel() const
 {
+    if (isLocal() && !localSource.isEmpty())
+        return QDir::toNativeSeparators(localSource);
     if (!repo.isEmpty())
         return QStringLiteral("github.com/%1").arg(repo);
     const QUrl url(downloadUrl());

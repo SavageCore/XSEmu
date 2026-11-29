@@ -91,7 +91,13 @@ void RunnerManager::setSettings(AppSettings* settings)
     const QVariantMap custom = settings->customRunners();
     for (auto it = custom.cbegin(); it != custom.cend(); ++it) {
         const QVariantMap source = it.value().toMap();
-        auto runner = CustomRunner::victory(it.key(), QJsonObject::fromVariantMap(source));
+        std::optional<RunnerSpec> runner;
+        if (it.key().startsWith(QLatin1String("local:")))
+            runner = CustomRunner::victoryLocal(source.value(QStringLiteral("name")).toString(),
+                                                source.value(QStringLiteral("localDir")).toString(),
+                                                QJsonObject::fromVariantMap(source));
+        else
+            runner = CustomRunner::victory(it.key(), QJsonObject::fromVariantMap(source));
         if (!runner)
             continue;
         m_custom.insert_or_assign(runner->id, *runner);
@@ -143,6 +149,28 @@ bool RunnerManager::buildCustom(const QString& repo, const QJsonObject& source, 
     const QString id = runner->id;
     m_custom.insert_or_assign(id, *runner);
     m_settings->setCustomRunner(repo.toLower(), source.toVariantMap());
+    emit catalogChanged(id);
+    return install(id, error);
+}
+
+bool RunnerManager::buildCustomLocal(const QString& name, const QString& dir, const QJsonObject& source, QString* error)
+{
+    const auto runner = CustomRunner::victoryLocal(name, dir, source);
+    if (!m_settings || !runner || !runner->isPinned()) {
+        *error = QStringLiteral("A compatible local VIctory folder and Windows are required.");
+        return false;
+    }
+    if (m_task || m_move || m_removing.contains(runner->id) || (m_inUse && !m_inUse(runner->id).isEmpty())) {
+        *error = QStringLiteral("Stop the active runner operation before starting this build.");
+        return false;
+    }
+    const QString id = runner->id;
+    const QString key = QStringLiteral("local:") + dir.toLower();
+    m_custom.insert_or_assign(id, *runner);
+    QVariantMap stored = source.toVariantMap();
+    stored.insert(QStringLiteral("localDir"), dir);
+    stored.insert(QStringLiteral("name"), name);
+    m_settings->setCustomRunner(key, stored);
     emit catalogChanged(id);
     return install(id, error);
 }

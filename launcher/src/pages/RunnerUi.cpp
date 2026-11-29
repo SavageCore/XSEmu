@@ -30,7 +30,15 @@ QString owner(const RunnerSpec& spec)
 {
     if (spec.shipsWithLauncher())
         return QStringLiteral("built in");
-    return QStringLiteral("by %1").arg(spec.author.isEmpty() ? spec.repo.section(QLatin1Char('/'), 0, 0) : spec.author);
+    const QString who = spec.author.isEmpty() ? spec.repo.section(QLatin1Char('/'), 0, 0) : spec.author;
+    if (spec.isLocal())
+        return spec.repo.isEmpty() ? QStringLiteral("local folder") : QStringLiteral("by %1").arg(who);
+    return QStringLiteral("by %1").arg(who);
+}
+
+QString sourceLine(const RunnerSpec& spec)
+{
+    return spec.sourceLabel();
 }
 
 QString repoLine(const RunnerSpec& spec, const QString& latest)
@@ -51,6 +59,8 @@ QString repoLine(const RunnerSpec& spec, const QString& latest)
 
 QString provenance(const RunnerSpec& spec)
 {
+    if (spec.isLocal())
+        return QStringLiteral("Local folder source. It is built as-is and has not been reviewed by XSEmu.");
     if (spec.custom)
         return QStringLiteral("User-added source. The pinned commit has not been reviewed by XSEmu.");
     if (spec.buildsFromArchive())

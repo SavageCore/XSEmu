@@ -62,6 +62,8 @@ struct RunnerSpec {
     QList<QPair<QString, QString>> copyFiles;  // {from, to} inside the unpacked asset
     QString commit;          // BuildFromSource from Git: the pinned commit SHA
     QString tree;            //   its tree id, checked after the checkout; empty: the commit alone is checked
+    QString localSource;     // BuildFromSource from a local folder: canonical path; empty: GitHub clone
+    bool isLocal() const { return !localSource.isEmpty(); }
     QStringList remotes;     //   fetched from in order until one has the pin; empty: cloneUrl()
     QStringList toolchains;  //   bootstrapped first, in order: "git", "msvc" (VS C++ build tools), "rust"
     struct Fetch {

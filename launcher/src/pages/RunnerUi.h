@@ -14,8 +14,11 @@ namespace RunnerUi {
 
 QString owner(const RunnerSpec& spec);        // "avatarmanz"; "built in" for XSEmu
 // "github.com/owner/name · pinned c9c932c · GPL-3.0", and when a newer release is known:
-// "github.com/owner/name · pinned v0.2.0, latest v0.2.1 available · GPL-3.0"
+// "github.com/owner/name · pinned v0.2.0, latest v0.2.1 available · GPL-3.0".
+// A local runner names its folder instead: "C:\Games\VIctory · pinned local".
 QString repoLine(const RunnerSpec& spec, const QString& latest = {});
+// The Source row for a runner's card and dialogs: its repository, or its folder when local.
+QString sourceLine(const RunnerSpec& spec);
 QString provenance(const RunnerSpec& spec);   // "Community build, pinned version. Built from source on this PC."
 Badge* vendorBadge(const RunnerSpec& spec);   // nullptr when the runner has no badge
 // The badge on the recommended runner: "Recommended for low-VRAM GPUs" when the card's VRAM won it.

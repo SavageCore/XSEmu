@@ -6,6 +6,9 @@
 #include "widgets/Dialog.h"
 #include "widgets/Text.h"
 
+#include <QDir>
+#include <QFile>
+#include <QFileDialog>
 #include <QJsonDocument>
 #include <QLineEdit>
 #include <QNetworkAccessManager>
@@ -31,17 +34,27 @@ public:
     {
         setObjectName(QStringLiteral("customRunnerDialog"));
         setTitle(QStringLiteral("Add custom runner"));
-        auto* hint = new Label(QStringLiteral("Paste the URL of a public GitHub repository with the VIctory Rust workspace layout."),
+        auto* hint = new Label(QStringLiteral("Paste the URL of a public GitHub repository with the VIctory Rust workspace layout, or build from a folder on this PC."),
                                Label::Style::Small, Theme::Role::Text2);
         hint->setWordWrap(true);
         body()->addWidget(hint);
         body()->addSpacing(12);
         m_url->setObjectName(QStringLiteral("customRunnerUrl"));
-        m_url->setAccessibleName(QStringLiteral("GitHub repository URL"));
-        m_url->setPlaceholderText(QStringLiteral("https://github.com/owner/repository"));
+        m_url->setAccessibleName(QStringLiteral("GitHub repository URL or local folder"));
+        m_url->setPlaceholderText(QStringLiteral(https://github.com/owner/repository or C:\\Games\\VIctory-NVIDIA"));
         m_url->setProperty("framed", true);
-        m_url->setMaxLength(220);
+        m_url->setMaxLength(260);
         body()->addWidget(m_url);
+        auto* local = new Button(QStringLiteral("Use local folder…"), Button::Variant::Secondary, Button::Size::Small);
+        local->setObjectName(QStringLiteral("customRunnerLocal"));
+        body()->addWidget(local);
+        connect(local, &Button::clicked, this, [this] {
+            const QString dir = QFileDialog::getExistingDirectory(this, QStringLiteral("Pick a VIctory-compatible source folder"));
+            if (dir.isEmpty())
+                return;
+            m_url->setText(QDir::toNativeSeparators(dir));
+            inspectLocal();
+        });
         body()->addSpacing(12);
         m_status->setObjectName(QStringLiteral("customRunnerStatus"));
         m_status->setTextFormat(Qt::PlainText);
@@ -56,21 +69,34 @@ public:
         addButton(m_action);
         connect(m_url, &QLineEdit::textChanged, this, [this] {
             m_source = {};
+            m_localDir = {};
             m_action->setText(QStringLiteral("Check repository"));
             m_action->setEnabled(!m_url->text().trimmed().isEmpty());
             m_status->clear();
         });
         connect(m_url, &QLineEdit::returnPressed, this, [this] {
-            if (!m_url->isReadOnly() && m_source.isEmpty())
-                inspect();
+            if (!m_url->isReadOnly() && m_source.isEmpty()) {
+                if (!CustomRunner::localDir(m_url->text()).isEmpty())
+                    inspectLocal();
+                else
+                    inspect();
+            }
         });
         connect(m_action, &Button::clicked, this, [this] {
             if (m_source.isEmpty()) {
-                inspect();
+                if (!CustomRunner::localDir(m_url->text()).isEmpty())
+                    inspectLocal();
+                else
+                    inspect();
                 return;
             }
             QString error;
-            if (m_services.runners.buildCustom(m_repo, m_source, &error))
+            bool ok = false;
+            if (!m_localDir.isEmpty())
+                ok = m_services.runners.buildCustomLocal(m_localName, m_localDir, m_source, &error);
+            else
+                ok = m_services.runners.buildCustom(m_repo, m_source, &error);
+            if (ok)
                 dismiss();
             else
                 m_status->setText(error);
@@ -125,6 +151,11 @@ private:
 
     void inspect()
     {
+        // A local folder takes the local path: no GitHub round-trip.
+        if (!CustomRunner::localDir(m_url->text()).isEmpty()) {
+            inspectLocal();
+            return;
+        }
         m_repo = CustomRunner::githubRepo(m_url->text()).toLower();
         if (m_repo.isEmpty()) {
             failed(QStringLiteral("Use a repository URL such as https://github.com/owner/repository."));
@@ -150,9 +181,10 @@ private:
                 }
                 source.insert(QStringLiteral("needsTables"), needsTables);
                 // what this fork's own CLI can do decides whether it can pre-cache, and with which
-                // command: read it at the pinned commit rather than guessing from the layout
+                // command: read it at the pinned commit rather than guessing from the layout.
                 const auto ready = [this, pin](QJsonObject pinned) {
                     m_source = pinned;
+                    m_localDir = {};
                     m_url->setReadOnly(false);
                     m_action->setText(QStringLiteral("Build and install"));
                     m_action->setEnabled(pin.isPinned());
@@ -183,12 +215,46 @@ private:
         });
     }
 
+    void inspectLocal()
+    {
+        const QString dir = CustomRunner::localDir(m_url->text());
+        if (dir.isEmpty()) {
+            failed(QStringLiteral("Use a repository URL such as https://github.com/owner/repository, or pick a folder with the VIctory Rust workspace layout."));
+            return;
+        }
+        bool needsTables = false;
+        if (!CustomRunner::matchesVictoryLocal(dir, &needsTables)) {
+            failed(QStringLiteral("This folder doesn’t match the supported VIctory workspace. It needs a Cargo lockfile and the VIctory app and format crates."));
+            return;
+        }
+        QFile mainRs(QDir(dir).filePath(QStringLiteral("apps/victory/src/main.rs")));
+        if (!mainRs.open(QIODevice::ReadOnly)) {
+            failed(QStringLiteral("Couldn’t read apps/victory/src/main.rs in this folder."));
+            return;
+        }
+        const QByteArray source = mainRs.readAll();
+        QJsonObject pinned{{QStringLiteral("needsTables"), needsTables}};
+        const QString contract = CustomRunner::precacheContract(source);
+        if (!contract.isEmpty())
+            pinned.insert(QStringLiteral("precache"), contract);
+        m_localDir = dir;
+        m_localName = QDir(dir).dirName();
+        m_repo = {};
+        m_source = pinned;
+        m_url->setReadOnly(false);
+        m_action->setText(QStringLiteral("Build and install"));
+        m_action->setEnabled(true);
+        m_status->setText(QStringLiteral("VIctory layout found in %1.\n\nBuild and install compiles victory.exe on this PC. The project and its dependencies can run code during the build. Continue only if you trust this source. The executable won’t launch automatically.").arg(QDir::toNativeSeparators(dir)));
+    }
+
     Services& m_services;
     QNetworkAccessManager* m_network;
     QLineEdit* m_url;
     Label* m_status;
     Button* m_action;
     QString m_repo;
+    QString m_localDir;
+    QString m_localName;
     QJsonObject m_source;
 };
 

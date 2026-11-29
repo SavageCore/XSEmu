@@ -80,6 +80,7 @@ public:
     const RunnerSpec* spec(const QString& id) const;
     QList<const RunnerSpec*> specs() const;
     bool buildCustom(const QString& repo, const QJsonObject& source, QString* error);
+    bool buildCustomLocal(const QString& name, const QString& dir, const QJsonObject& source, QString* error);
 
     Status status(const QString& id) const;
     bool isRunnable(const QString& id) const; // built in, or installed (an update may be pending)
