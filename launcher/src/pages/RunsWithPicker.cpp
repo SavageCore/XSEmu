@@ -94,6 +94,12 @@ public:
             title->addWidget(b);
         title->addStretch(1);
         mid->addLayout(title);
+        if (spec.custom && !spec.summary.isEmpty()) {
+            auto* about = new Label(spec.summary, Label::Style::Small, Theme::Role::Text);
+            about->setObjectName(QStringLiteral("runsWithDescription-") + spec.id);
+            about->setWordWrap(true);
+            mid->addWidget(about);
+        }
         auto* precache = new Badge;
         precache->setObjectName(QStringLiteral("runnerPrecache"));
         RunnerUi::updatePrecacheBadge(precache, spec, s.settings.xsemuWarmup());
