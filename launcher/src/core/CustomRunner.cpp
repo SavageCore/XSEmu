@@ -317,6 +317,12 @@ std::optional<LocalContract> readLocalContract(const QString& dir)
 
 QJsonObject resolveLocalSource(const QString& dir, const QJsonObject& source)
 {
+    // The folder as it is now decides the contract and the fetch set, not the import-time
+    // values: a tables file the user added or removed since import changes whether the build
+    // fetches one, so a rebuild never deletes and replaces a file the user placed themselves.
+    bool needsTables = false;
+    if (!CustomRunner::matchesVictoryLocal(dir, &needsTables))
+        return source;
     const auto contract = readLocalContract(dir);
     if (!contract)
         return source;
@@ -326,6 +332,7 @@ QJsonObject resolveLocalSource(const QString& dir, const QJsonObject& source)
         resolved.remove(QStringLiteral("precache"));
     else
         resolved.insert(QStringLiteral("precache"), contract->precache);
+    resolved.insert(QStringLiteral("needsTables"), needsTables);
     return resolved;
 }
 

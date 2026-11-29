@@ -33,8 +33,10 @@ struct LocalContract {
     QString precache; // "warm", "translate", or empty when the source defines neither
 };
 std::optional<LocalContract> readLocalContract(const QString& dir);
-// source with its play/precache refreshed from the folder being built; the import-time values
-// when the folder cannot be read.
+// source with its play/precache refreshed from the folder being built and its needsTables
+// rechecked against the files there now, so a rebuild fetches the tables only when they are
+// actually missing instead of replacing a file the user placed themselves; the import-time
+// values when the folder cannot be read.
 QJsonObject resolveLocalSource(const QString& dir, const QJsonObject& source);
 std::optional<RunnerSpec> victory(const QString& repo, const QJsonObject& source);
 // Local-folder runner: builds the checkout in place with the same steps, without cloning.

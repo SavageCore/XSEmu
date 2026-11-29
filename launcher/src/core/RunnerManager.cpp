@@ -229,9 +229,11 @@ std::optional<RunnerManager::StagedCustom> RunnerManager::refreshLocalContract(c
     if (!refreshed)
         return std::nullopt; // unreadable now: the install's own source check reports it
     // Skip only when both agree with the folder: the entry may match while the active spec
-    // still carries an older contract, and the build would then use the stale one.
+    // still carries an older contract, and the build would then use the stale one. The tables
+    // check is part of the comparison, so a user-placed tables file is never refetched away.
     const bool entryMatches = resolved.value(QStringLiteral("play")).toVariant() == entry.value(QStringLiteral("play"))
-        && resolved.value(QStringLiteral("precache")).toVariant() == entry.value(QStringLiteral("precache"));
+        && resolved.value(QStringLiteral("precache")).toVariant() == entry.value(QStringLiteral("precache"))
+        && resolved.value(QStringLiteral("needsTables")).toVariant() == entry.value(QStringLiteral("needsTables"));
     const bool specMatches = refreshed->launchArgs == spec->launchArgs
         && refreshed->precacheMethod == spec->precacheMethod;
     if (entryMatches && specMatches)
@@ -242,6 +244,7 @@ std::optional<RunnerManager::StagedCustom> RunnerManager::refreshLocalContract(c
         entry.insert(QStringLiteral("precache"), resolved.value(QStringLiteral("precache")).toVariant());
     else
         entry.remove(QStringLiteral("precache"));
+    entry.insert(QStringLiteral("needsTables"), resolved.value(QStringLiteral("needsTables")).toVariant());
     m_custom.insert_or_assign(id, *refreshed);
     m_settings->setCustomRunner(storedKey, entry);
     emit catalogChanged(id);
