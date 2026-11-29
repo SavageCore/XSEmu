@@ -360,12 +360,22 @@ void RunnerInstall::download(const QString& url, const QString& to, const QStrin
             fail(QStringLiteral("The download did not match the pinned SHA-256 (expected %1, got %2), so it was deleted.").arg(sha256.left(12), got.left(12)));
             return;
         }
-        if (keepExisting && QFileInfo::exists(to)) {
-            // A file appeared at the destination while this ran (the user's own copy in
-            // their source folder): keep it and drop the download instead of replacing it.
-            log(QStringLiteral("%1 is already there; keeping it instead of the download.").arg(QDir::toNativeSeparators(to)));
-            QFile::remove(m_file.fileName());
-            next();
+        if (keepExisting) {
+            // Publish without replacing: a hard link fails when the destination exists, so a
+            // file that appeared at any point during the download is preserved instead of
+            // removed. The part file lives next to the destination, hence on the same volume.
+            if (QFile::link(m_file.fileName(), to)) {
+                QFile::remove(m_file.fileName());
+                next();
+                return;
+            }
+            if (QFileInfo::exists(to)) {
+                log(QStringLiteral("%1 appeared during the download; keeping it instead of the download.").arg(QDir::toNativeSeparators(to)));
+                QFile::remove(m_file.fileName());
+                next();
+                return;
+            }
+            fail(QStringLiteral("Cannot move the download into place."));
             return;
         }
         QFile::remove(to);
