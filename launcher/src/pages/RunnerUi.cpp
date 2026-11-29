@@ -41,6 +41,15 @@ QString sourceLine(const RunnerSpec& spec)
     return spec.sourceLabel();
 }
 
+QString displayName(const RunnerSpec& spec)
+{
+    // Custom runners can share a name ("VIctory-NVIDIA" twice); the description
+    // tells them apart wherever a name alone would not.
+    if (spec.custom && !spec.summary.isEmpty())
+        return QStringLiteral("%1 — %2").arg(spec.name, spec.summary);
+    return spec.name;
+}
+
 QString repoLine(const RunnerSpec& spec, const QString& latest)
 {
     QStringList parts{spec.sourceLabel()};

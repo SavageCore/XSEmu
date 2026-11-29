@@ -1,6 +1,7 @@
 #include "SavesPage.h"
 
 #include "PageScaffold.h"
+#include "RunnerUi.h"
 #include "app/Services.h"
 #include "core/Format.h"
 #include "core/Paths.h"
@@ -193,7 +194,8 @@ SavesPage::SavesPage(Services& services, QWidget* parent)
 QString SavesPage::runnerName(const QString& id) const
 {
     const RunnerSpec* spec = m_s.runners.spec(id);
-    return spec ? spec->name : id;
+    // Custom runners can share a name; the description tells them apart.
+    return spec ? RunnerUi::displayName(*spec) : id;
 }
 
 void SavesPage::showEvent(QShowEvent* event)
@@ -250,6 +252,10 @@ void SavesPage::render(const QList<Inventory>& inventory)
         card->addHeaderWidget(new Badge(!target.format ? QStringLiteral("Unverified") : count == 1 ? QStringLiteral("1 save")
                                         : QStringLiteral("%1 saves").arg(count),
                                         !target.format ? Theme::Tone::Warning : count > 0 ? Theme::Tone::Success : Theme::Tone::Neutral, Badge::Kind::Chip));
+        if (const RunnerSpec* spec = m_s.runners.spec(target.runner)) {
+            if (Badge* vendor = RunnerUi::vendorBadge(*spec))
+                card->addHeaderWidget(vendor);
+        }
         QVBoxLayout* layout = card->body();
         const QString game = savesGameName(m_s.library);
         bool first = true;
@@ -400,6 +406,19 @@ void SavesPage::chooseTarget(const QString& title, const QString& description, c
     }
     auto* combo = SettingsKit::dropdown(names, names.value(0).second, 240);
     combo->setObjectName(QStringLiteral("saveDestination"));
+    {
+        // The popup does not ellipsize long rows on its own, so cap them here;
+        // the full name stays in the tooltip. 560 px fits the usual popup.
+        const QFontMetrics fm(combo->font());
+        for (int i = 0; i < combo->count(); ++i) {
+            const QString full = combo->itemText(i);
+            const QString short_ = fm.elidedText(full, Qt::ElideRight, 560);
+            if (short_ != full) {
+                combo->setItemText(i, short_);
+                combo->setItemData(i, full, Qt::ToolTipRole);
+            }
+        }
+    }
     dialog->body()->addWidget(combo);
     dialog->body()->addWidget(new InfoNote(QStringLiteral("If the runner has a matching slot, the launcher verifies a backup before replacing it.")));
     auto* cancel = new Button(QStringLiteral("Cancel"), Button::Variant::Secondary);

@@ -12,7 +12,9 @@ class Services;
 // Pieces every runner surface shares (Runners page, the "Runs with" picker, launch errors).
 namespace RunnerUi {
 
-QString owner(const RunnerSpec& spec);        // "avatarmanz"; "built in" for XSEmu
+QString owner(const RunnerSpec& spec);        // "avatarmanz"; "built in" for XSEmu. Local: its git owner, or "local folder"
+// "VIctory-NVIDIA — Water build" for a custom runner with a description; the plain name otherwise.
+QString displayName(const RunnerSpec& spec);
 // "github.com/owner/name · pinned c9c932c · GPL-3.0", and when a newer release is known:
 // "github.com/owner/name · pinned v0.2.0, latest v0.2.1 available · GPL-3.0".
 // A local runner names its folder instead: "C:\Games\VIctory · pinned local".
