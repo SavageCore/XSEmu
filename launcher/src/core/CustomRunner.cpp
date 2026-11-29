@@ -279,6 +279,13 @@ std::optional<RunnerSpec> victoryLocal(const QString& name, const QString& dir, 
     spec.windowsOnly = true;
     spec.install = RunnerSpec::Install::BuildFromSource;
     spec.localSource = dir;
+    // A Victory source build needs the Agility runtime on Windows 10, like the curated
+    // source-built Victory runners: without it the inbox Direct3D 12 stops at shader model
+    // 6.5 and refuses the translated pipelines. Declaring it warns on the card and makes
+    // installs, rebuilds and moves carry a placed copy forward.
+    spec.runtimeFile = QStringLiteral("D3D12/D3D12Core.dll");
+    spec.runtimeHint = QStringLiteral("Put Microsoft's D3D12Core.dll (Agility SDK 1.620.2, from nuget.org) in the D3D12 folder named above, "
+                                      "as its README's troubleshooting table says.");
     spec.toolchains = {QStringLiteral("msvc"), QStringLiteral("rust")};
     if (source.value(QStringLiteral("needsTables")).toBool()) {
         spec.fetches = {{QStringLiteral("https://raw.githubusercontent.com/Marvisak/VIctory/2849477415a46f5a079c85cf3e64a3dff32f713c/crates/victory-formats/src/bcpack-tables.bin"),

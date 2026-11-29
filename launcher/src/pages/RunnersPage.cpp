@@ -150,10 +150,13 @@ public:
         m_locate->setObjectName(QStringLiteral("locate-") + spec.id);
         m_remove = new Button(QStringLiteral("Remove"), Button::Variant::Ghost, Button::Size::Small, QStringLiteral("trash"));
         m_remove->setObjectName(QStringLiteral("remove-") + spec.id);
+        m_rebuild = new Button(QStringLiteral("Rebuild"), Button::Variant::Ghost, Button::Size::Small, QStringLiteral("refresh"));
+        m_rebuild->setObjectName(QStringLiteral("rebuild-") + spec.id);
+        m_rebuild->setToolTip(QStringLiteral("Build %1 again from its pinned source, in place.").arg(spec.name));
         m_cancel = new Button(QStringLiteral("Cancel"), Button::Variant::Secondary, Button::Size::Small);
         m_install = new Button(QStringLiteral("Install"), Button::Variant::Primary, Button::Size::Small, QStringLiteral("download"));
         m_install->setObjectName(QStringLiteral("install-") + spec.id);
-        for (Button* b : {m_makeDefault, m_rollback, m_uninstall, m_locate, m_remove, m_cancel, m_install})
+        for (Button* b : {m_makeDefault, m_rollback, m_uninstall, m_locate, m_remove, m_rebuild, m_cancel, m_install})
             actions->addWidget(b);
         right->addLayout(actions);
         m_detail = new Label({}, Label::Style::Caption, Theme::Role::Text3);
@@ -304,6 +307,13 @@ public:
 
         connect(m_install, &Button::clicked, this, [this] { RunnerUi::confirmInstall(window(), m_s, m_spec.id); });
         connect(m_cancel, &Button::clicked, this, [this] { m_s.runners.cancel(); });
+        connect(m_rebuild, &Button::clicked, this, [this] {
+            // Play runs what is installed; this builds it again from the pinned source
+            // (a local folder as it is now) without moving anything.
+            QString error;
+            if (!m_s.runners.install(m_spec.id, &error))
+                showNote(false, error);
+        });
         connect(m_editSummary, &Button::clicked, this, [this] {
             const RunnerSpec* live = m_s.runners.spec(m_spec.id);
             if (!live)
@@ -466,6 +476,13 @@ public:
                            : st.state == S::Failed         ? QStringLiteral("Try again")
                                                            : QStringLiteral("Install"));
         m_install->setIconName(st.state == S::UpdateAvailable || st.state == S::Failed ? QStringLiteral("refresh") : QStringLiteral("download"));
+        // Play runs what is installed; a source build goes stale when its folder changes, so an
+        // installed custom build offers to build it again in place (change locations to move it).
+        const bool rebuildable = m_spec.custom && m_spec.install == RunnerSpec::Install::BuildFromSource
+            && (st.state == S::Installed || st.state == S::UpdateAvailable);
+        m_rebuild->setVisible(rebuildable);
+        m_rebuild->setEnabled(rebuildable && busy.isEmpty());
+        m_rebuild->setToolTip(busy.isEmpty() ? QStringLiteral("Build %1 again from its pinned source, in place.").arg(m_spec.name) : busy);
 
         const bool failed = st.state != S::Installing && !st.error.isEmpty();
         m_steps->setVisible(st.state == S::Installing || failed);
@@ -533,6 +550,7 @@ private:
     Button* m_uninstall;
     Button* m_locate;
     Button* m_remove;
+    Button* m_rebuild = nullptr;
     Button* m_cancel;
     Button* m_install;
     Button* m_location;

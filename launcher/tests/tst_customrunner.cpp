@@ -159,6 +159,7 @@ private slots:
     void customRunnerCardOffersRemoveInEveryState();
     void localRunnerNamingAndDescription();
     void localRunnerDescriptionIsEditableAndSurvivesRestart();
+    void rebuildInstalledCustomRunnerInPlace();
 };
 
 void TestCustomRunner::onlyAcceptsGitHubRepositoryUrls()
@@ -927,6 +928,75 @@ void TestCustomRunner::localRunnerDescriptionIsEditableAndSurvivesRestart()
     QVERIFY(!s.runners.setCustomSummary(QStringLiteral("xsemu"), QStringLiteral("x"), &refused));
     QVERIFY(!refused.isEmpty());
     QVERIFY(!s.runners.setCustomSummary(QStringLiteral("missing"), QStringLiteral("x"), &refused));
+}
+
+void TestCustomRunner::rebuildInstalledCustomRunnerInPlace()
+{
+#ifndef Q_OS_WIN
+    QSKIP("Adding custom runners requires Windows.");
+#endif
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QByteArray oldPath = qgetenv("PATH");
+    const auto restore = qScopeGuard([&] { qputenv("PATH", oldPath); });
+    QStandardPaths::setTestModeEnabled(true);
+    qputenv("XSEMU_LAUNCHER_DATA", dir.filePath(QStringLiteral("launcher")).toUtf8());
+    qputenv("XSEMU_RUNNERS_DIR", dir.filePath(QStringLiteral("runners")).toUtf8());
+    qputenv("XCL_DATA_ROOT", dir.filePath(QStringLiteral("core")).toUtf8());
+    qputenv("XCL_DXIL_CACHE", dir.filePath(QStringLiteral("cache")).toUtf8());
+    qputenv("PATH", dir.path().toUtf8() + QDir::listSeparator().toLatin1() + oldPath);
+    Theme::instance().install(*qApp);
+    const QString extension = QFileInfo(QStringLiteral(XSEMU_FAKE_CUSTOM_TOOLS)).suffix();
+    for (const QString& tool : {QStringLiteral("git"), QStringLiteral("cargo")}) {
+        const QString path = dir.filePath(extension.isEmpty() ? tool : tool + QLatin1Char('.') + extension);
+        QVERIFY(QFile::copy(QStringLiteral(XSEMU_FAKE_CUSTOM_TOOLS), path));
+        QVERIFY(QFile::setPermissions(path, QFile::permissions(path) | QFile::ExeOwner));
+    }
+    // a valid local Victory checkout matching the data below, tables included so no fetch runs
+    const QString folder = dir.filePath(QStringLiteral("VIctory-NVIDIA"));
+    QVERIFY(QDir().mkpath(folder + QStringLiteral("/.git")));
+    QFile config(folder + QStringLiteral("/.git/config"));
+    QVERIFY(config.open(QIODevice::WriteOnly | QIODevice::Text));
+    QVERIFY(config.write("[remote \"origin\"]\n\turl = https://github.com/SavageCore/VIctory-NVIDIA.git\n") > 0);
+    config.close();
+    QVERIFY(QDir().mkpath(folder + QStringLiteral("/apps/victory/src")));
+    QVERIFY(QDir().mkpath(folder + QStringLiteral("/crates/victory-formats/src")));
+    const auto writeFile = [&](const QString& rel, const QByteArray& text) {
+        QFile f(folder + QLatin1Char('/') + rel);
+        return f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write(text) == text.size();
+    };
+    QVERIFY(writeFile(QStringLiteral("Cargo.toml"), "[workspace]\n"));
+    QVERIFY(writeFile(QStringLiteral("Cargo.lock"), "# lock\n"));
+    QVERIFY(writeFile(QStringLiteral("apps/victory/Cargo.toml"), "[package]\nname = \"victory\"\n"));
+    QVERIFY(writeFile(QStringLiteral("apps/victory/src/main.rs"),
+                       "fn main() {\n    enum Cli {\n        Play { game: String },\n        Warm { paths: Vec<String> },\n    }\n}\n"));
+    QVERIFY(writeFile(QStringLiteral("crates/victory-formats/Cargo.toml"), "[package]\nname = \"victory-formats\"\n"));
+    QVERIFY(writeFile(QStringLiteral("crates/victory-formats/src/bcpack-tables.bin"), QByteArray()));
+    QJsonObject data{{QStringLiteral("needsTables"), false},
+                     {QStringLiteral("precache"), QStringLiteral("warm")},
+                     {QStringLiteral("play"), true},
+                     {QStringLiteral("summary"), QStringLiteral("My port branch")}};
+    const auto made = CustomRunner::victoryLocal(QStringLiteral("VIctory-NVIDIA"), folder, data);
+    QVERIFY(made);
+    const QString id = made->id;
+    Services s;
+    QSignalSpy finished(&s.runners, &RunnerManager::installFinished);
+    QString error;
+    QVERIFY2(s.runners.buildCustomLocal(QStringLiteral("VIctory-NVIDIA"), folder, data, &error), qPrintable(error));
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 20000);
+    QVERIFY2(finished.first().at(1).toBool(), qPrintable(finished.first().at(2).toString()));
+    QVERIFY(s.runners.isRunnable(id));
+
+    // Play runs what the first build installed; Rebuild builds the folder again in place.
+    RunnersPage runners(s);
+    runners.resize(1280, 800);
+    runners.show();
+    auto* rebuild = runners.findChild<Button*>(QStringLiteral("rebuild-") + id);
+    QVERIFY(rebuild && rebuild->isVisibleTo(&runners) && rebuild->isEnabled());
+    rebuild->click();
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 20000);
+    QVERIFY2(finished.at(1).at(1).toBool(), qPrintable(finished.at(1).at(2).toString()));
+    QVERIFY(s.runners.isRunnable(id));
 }
 
 QTEST_MAIN(TestCustomRunner)
