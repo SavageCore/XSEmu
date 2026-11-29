@@ -141,22 +141,6 @@ QString precacheContract(const QByteArray& mainRs)
     return {};
 }
 
-QString precacheContract(const QByteArray& mainRs)
-{
-    const QString source = QString::fromUtf8(mainRs);
-    // the CLI's command enum: `Warm { ... }`, or `Translate { ..., cache: bool, ... }` — the two
-    // shapes the VIctory lineage uses to fill the shader cache ahead of a run
-    static const QRegularExpression warm(QStringLiteral(R"(\bWarm\s*\{)"));
-    static const QRegularExpression translate(QStringLiteral(R"(\bTranslate\s*\{[^}]*\bcache\b)"));
-    if (warm.match(source).hasMatch())
-        return QStringLiteral("warm");
-    if (translate.match(source).hasMatch())
-        return QStringLiteral("translate");
-    return {};
-}
-
-static void applyVictoryPrecache(RunnerSpec& spec, const QString& contract);
-
 QString launchCommand(const QByteArray& mainRs)
 {
     // Play-based forks run through `play` (settings menu, preload, per-game
@@ -166,6 +150,8 @@ QString launchCommand(const QByteArray& mainRs)
         return QStringLiteral("play");
     return QStringLiteral("run");
 }
+
+static void applyVictoryPrecache(RunnerSpec& spec, const QString& contract);
 
 static void applyVictoryCli(RunnerSpec& spec, const QString& contract, bool playLineage)
 {
@@ -189,6 +175,8 @@ static void applyVictoryCli(RunnerSpec& spec, const QString& contract, bool play
     }
     applyVictoryPrecache(spec, contract);
 }
+
+static void applyVictoryPrecache(RunnerSpec& spec, const QString& contract)
 {
     if (contract == QLatin1String("warm")) {
         spec.precache = {{{QStringLiteral("warm"), QStringLiteral("--jobs"), QStringLiteral("{jobs}"), QStringLiteral("{gameDir}")},

@@ -41,7 +41,7 @@ public:
         body()->addSpacing(12);
         m_url->setObjectName(QStringLiteral("customRunnerUrl"));
         m_url->setAccessibleName(QStringLiteral("GitHub repository URL or local folder"));
-        m_url->setPlaceholderText(QStringLiteral(https://github.com/owner/repository or C:\\Games\\VIctory-NVIDIA"));
+        m_url->setPlaceholderText(QStringLiteral("https://github.com/owner/repository or C:\\Games\\VIctory-NVIDIA"));
         m_url->setProperty("framed", true);
         m_url->setMaxLength(260);
         body()->addWidget(m_url);
