@@ -711,12 +711,12 @@ void RunnerInstall::finishInstall(const QString& stagingDir)
     }
     if (m_spec.custom) {
         // The contract the folder declared when it was built: the load path and rollbacks read
-        // it back instead of the import-time values. Absent precache means the source defines none.
+        // it back instead of the import-time values. "precache" is always written (empty means
+        // the source defines none), so its absence stays reserved for legacy records.
         const QString contractDir = m_spec.isLocal() ? m_spec.localSource : m_spec.checkoutDir();
         if (const auto contract = CustomRunner::readLocalContract(contractDir)) {
             record.insert(QStringLiteral("play"), contract->play);
-            if (!contract->precache.isEmpty())
-                record.insert(QStringLiteral("precache"), contract->precache);
+            record.insert(QStringLiteral("precache"), contract->precache);
         }
     }
     const bool recorded = f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(record).toJson()) > 0 && f.commit();

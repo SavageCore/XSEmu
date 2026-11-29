@@ -103,13 +103,17 @@ void RunnerManager::setSettings(AppSettings* settings)
         if (runner->isLocal()) {
             // The install record holds the contract the program on disk was built with;
             // prefer it over the import-time values so a restart never reattaches stale flags.
+            // A present "play" field marks a complete installed contract (its "precache" may
+            // be explicitly absent, meaning the source defines none); records without it are
+            // legacy metadata the settings keep as they are.
             const QJsonObject rec = installRecord(runner->id);
-            if (rec.contains(QStringLiteral("play")) || rec.contains(QStringLiteral("precache"))) {
+            if (rec.contains(QStringLiteral("play"))) {
                 QJsonObject merged = QJsonObject::fromVariantMap(source);
-                if (rec.contains(QStringLiteral("play")))
-                    merged.insert(QStringLiteral("play"), rec.value(QStringLiteral("play")));
+                merged.insert(QStringLiteral("play"), rec.value(QStringLiteral("play")));
                 if (rec.contains(QStringLiteral("precache")))
                     merged.insert(QStringLiteral("precache"), rec.value(QStringLiteral("precache")));
+                else
+                    merged.remove(QStringLiteral("precache"));
                 if (const auto refreshed = CustomRunner::victoryLocal(source.value(QStringLiteral("name")).toString(),
                                                                        source.value(QStringLiteral("localDir")).toString(), merged))
                     runner = refreshed;
@@ -220,13 +224,18 @@ std::optional<RunnerManager::StagedCustom> RunnerManager::refreshLocalContract(c
         return std::nullopt;
     const QJsonObject resolved =
         CustomRunner::resolveLocalSource(spec->localSource, QJsonObject::fromVariantMap(entry));
-    if (resolved.value(QStringLiteral("play")).toVariant() == entry.value(QStringLiteral("play"))
-        && resolved.value(QStringLiteral("precache")).toVariant() == entry.value(QStringLiteral("precache")))
-        return std::nullopt; // the folder still declares what the entry says
     const auto refreshed = CustomRunner::victoryLocal(entry.value(QStringLiteral("name")).toString(),
                                                       spec->localSource, resolved);
     if (!refreshed)
         return std::nullopt; // unreadable now: the install's own source check reports it
+    // Skip only when both agree with the folder: the entry may match while the active spec
+    // still carries an older contract, and the build would then use the stale one.
+    const bool entryMatches = resolved.value(QStringLiteral("play")).toVariant() == entry.value(QStringLiteral("play"))
+        && resolved.value(QStringLiteral("precache")).toVariant() == entry.value(QStringLiteral("precache"));
+    const bool specMatches = refreshed->launchArgs == spec->launchArgs
+        && refreshed->precacheMethod == spec->precacheMethod;
+    if (entryMatches && specMatches)
+        return std::nullopt;
     const StagedCustom staged = stageCustomReplacement(id, storedKey);
     entry.insert(QStringLiteral("play"), resolved.value(QStringLiteral("play")).toVariant());
     if (resolved.contains(QStringLiteral("precache")))
@@ -717,19 +726,17 @@ bool RunnerManager::rollback(const QString& id, QString* error)
         return refuse(QStringLiteral("The kept copy of %1 is incomplete; install the version you want instead.").arg(spec->name));
     // The record keeps the installed copy's CLI contract and the kept copy's, so a rollback
     // swaps them with the folders: without it the restored program would run with the wrong flags.
-    const bool keepPlay = rec.contains(QStringLiteral("play")) || rec.contains(QStringLiteral("previousPlay"));
-    const bool keepPrecache = rec.contains(QStringLiteral("precache")) || rec.contains(QStringLiteral("previousPrecache"));
-    const QJsonValue nowPlay = rec.value(QStringLiteral("play"));
-    const QJsonValue nowPrecache = rec.value(QStringLiteral("precache"));
-    const QJsonValue keptPlay = rec.contains(QStringLiteral("previousPlay")) ? rec.value(QStringLiteral("previousPlay")) : nowPlay;
-    const QJsonValue keptPrecache =
-        rec.contains(QStringLiteral("previousPrecache")) ? rec.value(QStringLiteral("previousPrecache")) : nowPrecache;
+    // Either side may be absent (legacy metadata): an absent side is never filled in from the
+    // other, so an explicit "no precache command" ("precache" present but empty) stays distinct
+    // from an unknown contract.
+    const bool hasContract = rec.contains(QStringLiteral("play")) || rec.contains(QStringLiteral("precache"))
+        || rec.contains(QStringLiteral("previousPlay")) || rec.contains(QStringLiteral("previousPrecache"));
     // The spec the restored copy runs with: rebuilt before anything moves, so a failure here
     // refuses while both copies are still where they were.
     std::optional<RunnerSpec> restoredSpec;
     QString storedKey;
     QVariantMap restoredEntry;
-    if (spec->custom && m_settings && (keepPlay || keepPrecache)) {
+    if (spec->custom && m_settings && hasContract) {
         const QVariantMap all = m_settings->customRunners();
         for (auto it = all.begin(); it != all.end(); ++it) {
             if (it.key().compare(spec->settingsKey(), Qt::CaseInsensitive) != 0)
@@ -739,11 +746,18 @@ bool RunnerManager::rollback(const QString& id, QString* error)
             break;
         }
         if (!storedKey.isEmpty()) {
+            // The kept copy's contract where known; keys it lacks are removed rather than
+            // substituted, so the rebuilt spec never runs commands the restored copy may
+            // not have.
             QJsonObject updated = QJsonObject::fromVariantMap(restoredEntry);
-            if (keepPlay)
-                updated.insert(QStringLiteral("play"), keptPlay);
-            if (keepPrecache)
-                updated.insert(QStringLiteral("precache"), keptPrecache);
+            if (rec.contains(QStringLiteral("previousPlay")))
+                updated.insert(QStringLiteral("play"), rec.value(QStringLiteral("previousPlay")));
+            else
+                updated.remove(QStringLiteral("play"));
+            if (rec.contains(QStringLiteral("previousPrecache")))
+                updated.insert(QStringLiteral("precache"), rec.value(QStringLiteral("previousPrecache")));
+            else
+                updated.remove(QStringLiteral("precache"));
             if (spec->isLocal())
                 restoredSpec = CustomRunner::victoryLocal(restoredEntry.value(QStringLiteral("name")).toString(),
                                                           spec->localSource, updated);
@@ -775,18 +789,16 @@ bool RunnerManager::rollback(const QString& id, QString* error)
                      {QStringLiteral("installedAt"), QDateTime::currentDateTimeUtc().toString(Qt::ISODate)},
                      {QStringLiteral("previousVersion"), rec.value(QLatin1String("version"))},
                      {QStringLiteral("previousExecutable"), rec.value(QLatin1String("executable"))}};
-    if (keepPlay) {
-        if (!keptPlay.isUndefined())
-            next.insert(QStringLiteral("play"), keptPlay);
-        if (!nowPlay.isUndefined())
-            next.insert(QStringLiteral("previousPlay"), nowPlay);
-    }
-    if (keepPrecache) {
-        if (!keptPrecache.isUndefined())
-            next.insert(QStringLiteral("precache"), keptPrecache);
-        if (!nowPrecache.isUndefined())
-            next.insert(QStringLiteral("previousPrecache"), nowPrecache);
-    }
+    // Stash the installed copy's contract as the new previous one, and restore the kept
+    // copy's where it is known. Sides with no metadata stay absent: nothing is substituted.
+    if (rec.contains(QStringLiteral("play")))
+        next.insert(QStringLiteral("previousPlay"), rec.value(QStringLiteral("play")));
+    if (rec.contains(QStringLiteral("previousPlay")))
+        next.insert(QStringLiteral("play"), rec.value(QStringLiteral("previousPlay")));
+    if (rec.contains(QStringLiteral("precache")))
+        next.insert(QStringLiteral("previousPrecache"), rec.value(QStringLiteral("precache")));
+    if (rec.contains(QStringLiteral("previousPrecache")))
+        next.insert(QStringLiteral("precache"), rec.value(QStringLiteral("previousPrecache")));
     QSaveFile record(QDir(Paths::runnerDir(id)).filePath(QStringLiteral("runner.json")));
     const bool written = record.open(QIODevice::WriteOnly) && record.write(QJsonDocument(next).toJson()) > 0 && record.commit();
     if (!written) {

@@ -325,12 +325,18 @@ public:
             auto* cancel = new Button(QStringLiteral("Cancel"), Button::Variant::Secondary, Button::Size::Small);
             connect(cancel, &Button::clicked, d, &Dialog::dismiss);
             const QString id = m_spec.id;
-            connect(save, &Button::clicked, d, [d, edit, id, this] {
+            RunnerManager* runners = &m_s.runners;
+            // The handler must outlive the card: saving replaces the card through catalogChanged,
+            // and a failed install in the background may have taken the entry away already. It
+            // touches only the dialog and the manager, and reports failures in the dialog itself.
+            connect(save, &Button::clicked, d, [d, edit, id, runners, lead] {
                 QString error;
-                if (m_s.runners.setCustomSummary(id, edit->text(), &error))
+                if (runners->setCustomSummary(id, edit->text(), &error))
                     d->dismiss();
-                else
-                    showNote(false, error);
+                else {
+                    lead->setText(error);
+                    lead->setRole(Theme::Role::Danger);
+                }
             });
             d->addButton(cancel);
             d->addButton(save);
