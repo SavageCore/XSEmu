@@ -874,6 +874,22 @@ void TestCustomRunner::localRunnerDescriptionIsEditableAndSurvivesRestart()
     QVERIFY(config.open(QIODevice::WriteOnly | QIODevice::Text));
     QVERIFY(config.write("[remote \"origin\"]\n\turl = https://github.com/SavageCore/VIctory-NVIDIA.git\n") > 0);
     config.close();
+    // A realistic Victory checkout: the layout check passes, the CLI declares the same
+    // Play/warm contract the test data records, and the tables are already present so no
+    // fetch runs.
+    QVERIFY(QDir().mkpath(folder + QStringLiteral("/apps/victory/src")));
+    QVERIFY(QDir().mkpath(folder + QStringLiteral("/crates/victory-formats/src")));
+    const auto writeFile = [&](const QString& rel, const QByteArray& text) {
+        QFile f(folder + QLatin1Char('/') + rel);
+        return f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write(text) == text.size();
+    };
+    QVERIFY(writeFile(QStringLiteral("Cargo.toml"), "[workspace]\n"));
+    QVERIFY(writeFile(QStringLiteral("Cargo.lock"), "# lock\n"));
+    QVERIFY(writeFile(QStringLiteral("apps/victory/Cargo.toml"), "[package]\nname = \"victory\"\n"));
+    QVERIFY(writeFile(QStringLiteral("apps/victory/src/main.rs"),
+                       "fn main() {\n    enum Cli {\n        Play { game: String },\n        Warm { paths: Vec<String> },\n    }\n}\n"));
+    QVERIFY(writeFile(QStringLiteral("crates/victory-formats/Cargo.toml"), "[package]\nname = \"victory-formats\"\n"));
+    QVERIFY(writeFile(QStringLiteral("crates/victory-formats/src/bcpack-tables.bin"), QByteArray()));
     QJsonObject data{{QStringLiteral("needsTables"), false},
                      {QStringLiteral("precache"), QStringLiteral("warm")},
                      {QStringLiteral("play"), true},

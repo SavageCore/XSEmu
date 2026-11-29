@@ -69,7 +69,11 @@ private:
     void next();
     void fail(const QString& error);
     void setStep(const QString& detail = {});
-    void download(const QString& url, const QString& to, const QString& sha256, int attempt = 0);
+    // Fetch url to the file to. When keepExisting is set, a file that appears at to while the
+    // download runs (e.g. tables the user placed into their own source folder) is kept as is:
+    // the download is discarded instead of replacing it. Applies to the first attempt and to
+    // resumed retries alike, since both land in the same completion handler.
+    void download(const QString& url, const QString& to, const QString& sha256, int attempt = 0, bool keepExisting = false);
     // then (when set) gets whether it exited 0 instead of the run going on or failing
     void runProcess(const QStringList& command, const QString& workDir, const QString& parser, std::function<void(bool)> then = {});
     void fetchFrom(const QString& src, int remote, QStringList refused);

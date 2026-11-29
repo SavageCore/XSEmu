@@ -141,7 +141,9 @@ RunnerInstall::RunnerInstall(const RunnerSpec& spec, QObject* parent)
             }
         }
         for (const RunnerSpec::Fetch& fetch : spec.fetches)
-            m_steps << Step{QStringLiteral("Fetching the source"), [this, src, fetch] { download(fetch.url, QDir(src).filePath(fetch.to), fetch.sha256); }};
+            // Fetches land inside the source tree, which for a local folder is the user's own
+            // checkout: never replace a file that appeared there while the download ran.
+            m_steps << Step{QStringLiteral("Fetching the source"), [this, src, fetch] { download(fetch.url, QDir(src).filePath(fetch.to), fetch.sha256, 0, true); }};
         // the previous program goes first, so a build cargo takes for fresh never passes it off as this one
         if (spec.custom || spec.buildsFromArchive())
             m_steps << Step{QStringLiteral("Building"), [this] {
@@ -291,7 +293,7 @@ void RunnerInstall::setStep(const QString& detail)
     emit progressChanged();
 }
 
-void RunnerInstall::download(const QString& url, const QString& to, const QString& sha256, int attempt)
+void RunnerInstall::download(const QString& url, const QString& to, const QString& sha256, int attempt, bool keepExisting)
 {
     QDir().mkpath(QFileInfo(to).absolutePath());
     m_file.setFileName(to + QStringLiteral(".part"));
@@ -330,7 +332,7 @@ void RunnerInstall::download(const QString& url, const QString& to, const QStrin
         m_progress.total = total > 0 ? total : -1;
         emit progressChanged();
     });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, to, sha256, url, attempt, store] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, to, sha256, url, attempt, keepExisting, store] {
         m_reply.clear();
         reply->deleteLater();
         if (m_cancelled || m_done)
@@ -340,9 +342,9 @@ void RunnerInstall::download(const QString& url, const QString& to, const QStrin
             const QString why = reply->errorString();
             if (attempt + 1 < kDownloadAttempts) {
                 log(QStringLiteral("The download from %1 failed (%2); trying again").arg(url, why));
-                QTimer::singleShot(1000 * (attempt + 1), this, [this, url, to, sha256, attempt] {
+                QTimer::singleShot(1000 * (attempt + 1), this, [this, url, to, sha256, attempt, keepExisting] {
                     if (!m_cancelled && !m_done)
-                        download(url, to, sha256, attempt + 1);
+                        download(url, to, sha256, attempt + 1, keepExisting);
                 });
                 return;
             }
@@ -356,6 +358,14 @@ void RunnerInstall::download(const QString& url, const QString& to, const QStrin
         if (!sha256.isEmpty() && got != sha256.toLower()) {
             QFile::remove(m_file.fileName());
             fail(QStringLiteral("The download did not match the pinned SHA-256 (expected %1, got %2), so it was deleted.").arg(sha256.left(12), got.left(12)));
+            return;
+        }
+        if (keepExisting && QFileInfo::exists(to)) {
+            // A file appeared at the destination while this ran (the user's own copy in
+            // their source folder): keep it and drop the download instead of replacing it.
+            log(QStringLiteral("%1 is already there; keeping it instead of the download.").arg(QDir::toNativeSeparators(to)));
+            QFile::remove(m_file.fileName());
+            next();
             return;
         }
         QFile::remove(to);

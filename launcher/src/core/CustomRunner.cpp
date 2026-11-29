@@ -320,19 +320,24 @@ QJsonObject resolveLocalSource(const QString& dir, const QJsonObject& source)
     // The folder as it is now decides the contract and the fetch set, not the import-time
     // values: a tables file the user added or removed since import changes whether the build
     // fetches one, so a rebuild never deletes and replaces a file the user placed themselves.
-    bool needsTables = false;
-    if (!CustomRunner::matchesVictoryLocal(dir, &needsTables))
-        return source;
-    const auto contract = readLocalContract(dir);
-    if (!contract)
+    // needsTables is refreshed even when the workspace is otherwise invalid; only a folder
+    // that cannot be read at all keeps the stored values.
+    if (!QDir(dir).exists())
         return source;
     QJsonObject resolved = source;
+    bool needsTables = resolved.value(QStringLiteral("needsTables")).toBool();
+    const bool valid = CustomRunner::matchesVictoryLocal(dir, &needsTables);
+    resolved.insert(QStringLiteral("needsTables"), needsTables);
+    if (!valid)
+        return resolved;
+    const auto contract = readLocalContract(dir);
+    if (!contract)
+        return resolved;
     resolved.insert(QStringLiteral("play"), contract->play);
     if (contract->precache.isEmpty())
         resolved.remove(QStringLiteral("precache"));
     else
         resolved.insert(QStringLiteral("precache"), contract->precache);
-    resolved.insert(QStringLiteral("needsTables"), needsTables);
     return resolved;
 }
 
