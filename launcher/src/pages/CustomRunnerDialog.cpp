@@ -80,6 +80,7 @@ public:
         addButton(cancel);
         addButton(m_action);
         connect(m_url, &QLineEdit::textChanged, this, [this] {
+            ++m_inspectGeneration;
             m_source = {};
             m_localDir = {};
             m_descLabel->hide();
@@ -129,6 +130,9 @@ private:
     // onError, when given, replaces the failure text; it gets the HTTP status (0 for a network error)
     void request(const QString& suffix, std::function<void(const QJsonObject&)> done, std::function<void(int)> onError = {})
     {
+        // A newer inspect() or a picked local folder invalidates this round-trip: a late reply
+        // must not overwrite the source the dialog shows now.
+        const int generation = m_inspectGeneration;
         QNetworkRequest request(QUrl(QStringLiteral("https://api.github.com/repos/") + m_repo + suffix));
         request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
         request.setRawHeader("Accept", "application/vnd.github+json");
@@ -143,9 +147,11 @@ private:
                 reply->abort();
         };
         connect(reply, &QNetworkReply::readyRead, this, receive);
-        connect(reply, &QNetworkReply::finished, this, [this, reply, bytes, done = std::move(done), receive, onError = std::move(onError)] {
+        connect(reply, &QNetworkReply::finished, this, [this, reply, bytes, generation, done = std::move(done), receive, onError = std::move(onError)] {
             receive();
             reply->deleteLater();
+            if (generation != m_inspectGeneration)
+                return;
             if (reply->error() != QNetworkReply::NoError || bytes->size() > kGithubResponseLimit) {
                 const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
                 if (onError) {
@@ -176,6 +182,7 @@ private:
             failed(QStringLiteral("Use a repository URL such as https://github.com/owner/repository."));
             return;
         }
+        ++m_inspectGeneration; // a newer check invalidates the pending ones
         m_url->setReadOnly(true);
         m_action->setEnabled(false);
         m_status->setText(QStringLiteral("Checking the default branch on GitHub…"));
@@ -234,6 +241,7 @@ private:
 
     void inspectLocal()
     {
+        ++m_inspectGeneration; // a picked folder wins over any pending GitHub check
         const QString dir = CustomRunner::localDir(m_url->text());
         if (dir.isEmpty()) {
             failed(QStringLiteral("Use a repository URL such as https://github.com/owner/repository, or pick a folder with the VIctory Rust workspace layout."));
@@ -275,6 +283,9 @@ private:
     QLineEdit* m_desc;
     Label* m_status;
     Button* m_action;
+    // Every inspect() round-trip and every picked folder bumps this; a reply from an
+    // earlier generation is ignored so it cannot overwrite the newer source.
+    int m_inspectGeneration = 0;
     QString m_repo;
     QString m_localDir;
     QString m_localName;

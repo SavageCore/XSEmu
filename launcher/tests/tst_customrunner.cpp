@@ -873,6 +873,7 @@ void TestCustomRunner::localRunnerDescriptionIsEditableAndSurvivesRestart()
     QFile config(folder + QStringLiteral("/.git/config"));
     QVERIFY(config.open(QIODevice::WriteOnly | QIODevice::Text));
     QVERIFY(config.write("[remote \"origin\"]\n\turl = https://github.com/SavageCore/VIctory-NVIDIA.git\n") > 0);
+    config.close();
     QJsonObject data{{QStringLiteral("needsTables"), false},
                      {QStringLiteral("precache"), QStringLiteral("warm")},
                      {QStringLiteral("play"), true},

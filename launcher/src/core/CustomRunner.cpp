@@ -63,7 +63,21 @@ QString gitHubRepo(const QString& dir)
                 gitDir = QDir(dir).filePath(line.mid(7).trimmed());
         }
     }
-    QFile config(QDir(gitDir).filePath(QStringLiteral("config")));
+    // A linked worktree's .git file points at its administrative directory, whose config is
+    // empty: the shared repository's config lives where its commondir file says.
+    QString configDir = gitDir;
+    {
+        QFile commondir(QDir(gitDir).filePath(QStringLiteral("commondir")));
+        if (commondir.open(QIODevice::ReadOnly)) {
+            const QString line = QString::fromUtf8(commondir.readAll()).trimmed();
+            if (!line.isEmpty()) {
+                const QString common = QDir::isAbsolutePath(line) ? line : QDir::cleanPath(QDir(gitDir).filePath(line));
+                if (QFileInfo::exists(QDir(common).filePath(QStringLiteral("config"))))
+                    configDir = common;
+            }
+        }
+    }
+    QFile config(QDir(configDir).filePath(QStringLiteral("config")));
     if (!config.open(QIODevice::ReadOnly))
         return {};
     QString section;
@@ -287,6 +301,32 @@ std::optional<RunnerSpec> victoryLocal(const QString& name, const QString& dir, 
     applyVictoryCli(spec, contract, source.value(QStringLiteral("play")).toBool(false));
     spec.clearEnvironment = {QStringLiteral("VICTORY_KEYS")};
     return spec;
+}
+
+std::optional<LocalContract> readLocalContract(const QString& dir)
+{
+    QFile mainRs(QDir(dir).filePath(QStringLiteral("apps/victory/src/main.rs")));
+    if (!mainRs.open(QIODevice::ReadOnly))
+        return std::nullopt;
+    const QByteArray source = mainRs.readAll();
+    LocalContract contract;
+    contract.play = launchCommand(source) == QLatin1String("play");
+    contract.precache = precacheContract(source);
+    return contract;
+}
+
+QJsonObject resolveLocalSource(const QString& dir, const QJsonObject& source)
+{
+    const auto contract = readLocalContract(dir);
+    if (!contract)
+        return source;
+    QJsonObject resolved = source;
+    resolved.insert(QStringLiteral("play"), contract->play);
+    if (contract->precache.isEmpty())
+        resolved.remove(QStringLiteral("precache"));
+    else
+        resolved.insert(QStringLiteral("precache"), contract->precache);
+    return resolved;
 }
 
 bool isWindowsExecutable(const QString& path)

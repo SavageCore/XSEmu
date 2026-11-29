@@ -50,6 +50,41 @@ QString displayName(const RunnerSpec& spec)
     return spec.name;
 }
 
+// The detail that tells colliding custom runners apart: the local folder's own name
+// (the full path when even that collides), or the repository for a remote one.
+// "" when the display name is unique in context.
+QString disambiguator(const RunnerSpec& spec, const QList<const RunnerSpec*>& context)
+{
+    if (!spec.custom)
+        return {};
+    const QString base = displayName(spec);
+    int hits = 0;
+    for (const RunnerSpec* other : context) {
+        if (other && displayName(*other) == base && ++hits > 1)
+            break;
+    }
+    if (hits < 2)
+        return {};
+    if (spec.isLocal() && !spec.localSource.isEmpty()) {
+        const QString folder = QDir(spec.localSource).dirName();
+        for (const RunnerSpec* other : context) {
+            if (other != &spec && other && other->isLocal() && displayName(*other) == base
+                && QDir(other->localSource).dirName() == folder)
+                return QDir::toNativeSeparators(spec.localSource);
+        }
+        return folder;
+    }
+    return spec.repo;
+}
+
+QString displayName(const RunnerSpec& spec, const QList<const RunnerSpec*>& context)
+{
+    const QString detail = disambiguator(spec, context);
+    if (detail.isEmpty())
+        return displayName(spec);
+    return QStringLiteral("%1 (%2)").arg(displayName(spec), detail);
+}
+
 QString repoLine(const RunnerSpec& spec, const QString& latest)
 {
     QStringList parts{spec.sourceLabel()};

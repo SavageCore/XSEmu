@@ -14,7 +14,13 @@ namespace RunnerUi {
 
 QString owner(const RunnerSpec& spec);        // "avatarmanz"; "built in" for XSEmu. Local: its git owner, or "local folder"
 // "VIctory-NVIDIA — Water build" for a custom runner with a description; the plain name otherwise.
+// With a context (every runner shown next to it), colliding custom runners also name their
+// source: "VIctory-NVIDIA — Water build (VIctory-NVIDIA)".
 QString displayName(const RunnerSpec& spec);
+QString displayName(const RunnerSpec& spec, const QList<const RunnerSpec*>& context);
+// "" when spec's display name is unique in context, else the source detail that tells
+// colliding custom runners apart (the local folder, or the repository for a remote one).
+QString disambiguator(const RunnerSpec& spec, const QList<const RunnerSpec*>& context);
 // "github.com/owner/name · pinned c9c932c · GPL-3.0", and when a newer release is known:
 // "github.com/owner/name · pinned v0.2.0, latest v0.2.1 available · GPL-3.0".
 // A local runner names its folder instead: "C:\Games\VIctory · pinned local".

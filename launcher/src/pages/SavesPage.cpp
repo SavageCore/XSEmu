@@ -194,8 +194,8 @@ SavesPage::SavesPage(Services& services, QWidget* parent)
 QString SavesPage::runnerName(const QString& id) const
 {
     const RunnerSpec* spec = m_s.runners.spec(id);
-    // Custom runners can share a name; the description tells them apart.
-    return spec ? RunnerUi::displayName(*spec) : id;
+    // Custom runners can share a name and a description; the source tells them apart.
+    return spec ? RunnerUi::displayName(*spec, m_s.runners.specs()) : id;
 }
 
 void SavesPage::showEvent(QShowEvent* event)

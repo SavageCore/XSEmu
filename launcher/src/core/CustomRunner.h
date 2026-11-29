@@ -26,6 +26,16 @@ bool matchesVictory(const QJsonObject& tree, bool* needsTables);
 QString precacheContract(const QByteArray& mainRs);
 // "play" when the CLI defines a Play command, else "run".
 QString launchCommand(const QByteArray& mainRs);
+// The launch/pre-cache contract a local folder's own source declares right now. nullopt when
+// apps/victory/src/main.rs cannot be read; callers then keep the imported values.
+struct LocalContract {
+    bool play = false;
+    QString precache; // "warm", "translate", or empty when the source defines neither
+};
+std::optional<LocalContract> readLocalContract(const QString& dir);
+// source with its play/precache refreshed from the folder being built; the import-time values
+// when the folder cannot be read.
+QJsonObject resolveLocalSource(const QString& dir, const QJsonObject& source);
 std::optional<RunnerSpec> victory(const QString& repo, const QJsonObject& source);
 // Local-folder runner: builds the checkout in place with the same steps, without cloning.
 std::optional<RunnerSpec> victoryLocal(const QString& name, const QString& dir, const QJsonObject& source);

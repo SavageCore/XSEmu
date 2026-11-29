@@ -243,6 +243,21 @@ bool AppSettings::setCustomRunnerValue(const QString& key, const QString& field,
     return false;
 }
 
+bool AppSettings::unsetCustomRunner(const QString& key)
+{
+    QVariantMap runners = customRunners();
+    for (auto it = runners.begin(); it != runners.end();) {
+        if (it.key().compare(key, Qt::CaseInsensitive) != 0) {
+            ++it;
+            continue;
+        }
+        it = runners.erase(it);
+        write(Key::CustomRunners, QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(runners)).toJson(QJsonDocument::Compact)));
+        return true;
+    }
+    return false;
+}
+
 void AppSettings::removeCustomRunner(const QString& repo, const QString& runnerId, const QString& fallbackRunner)
 {
     QVariantMap runners = customRunners();

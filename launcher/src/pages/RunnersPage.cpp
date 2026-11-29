@@ -852,10 +852,17 @@ void RunnersPage::reorder()
     m_installedCount->setText(QString::number(here.size()));
     m_availableCount->setText(QString::number(available.size()));
     m_list->addWidget(m_installedHead);
-    for (RunnerCard* c : std::as_const(here))
+    for (RunnerCard* c : std::as_const(here)) {
         m_list->addWidget(c);
+        // adding a widget reparents (and hides) it: a card (re)built after the page was
+        // shown stays invisible until it is shown again (an edited description rebuilds
+        // its card)
+        c->show();
+    }
     m_availableHead->setVisible(!available.isEmpty());
     m_list->addWidget(m_availableHead);
-    for (RunnerCard* c : std::as_const(available))
+    for (RunnerCard* c : std::as_const(available)) {
         m_list->addWidget(c);
+        c->show();
+    }
 }
