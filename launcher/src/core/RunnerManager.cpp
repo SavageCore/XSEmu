@@ -148,9 +148,32 @@ bool RunnerManager::buildCustom(const QString& repo, const QJsonObject& source, 
     }
     const QString id = runner->id;
     m_custom.insert_or_assign(id, *runner);
-    m_settings->setCustomRunner(repo.toLower(), source.toVariantMap());
+    m_settings->setCustomRunner(runner->settingsKey(), source.toVariantMap());
     emit catalogChanged(id);
     return install(id, error);
+}
+
+bool RunnerManager::setCustomSummary(const QString& id, const QString& summary, QString* error)
+{
+    auto refuse = [this, id, error](const QString& why) {
+        if (error)
+            *error = why;
+        return false;
+    };
+    const auto found = m_custom.find(id);
+    if (found == m_custom.end() || !found->second.isLocal())
+        return refuse(QStringLiteral("Only a runner added from a local folder has an editable description."));
+    if (!m_settings)
+        return refuse(QStringLiteral("Changing the description needs the launcher settings."));
+    if (const QString busy = busyReason(id); !busy.isEmpty())
+        return refuse(busy);
+    const QString text = summary.trimmed().left(CustomRunner::kLocalSummaryMaxLength);
+    found->second.summary = text.isEmpty() ? CustomRunner::defaultLocalSummary() : text;
+    // An empty description removes the stored one, so the stock line comes back.
+    if (!m_settings->setCustomRunnerValue(found->second.settingsKey(), QStringLiteral("summary"), text))
+        return refuse(QStringLiteral("That runner is not in the launcher settings any more."));
+    emit catalogChanged(id);
+    return true;
 }
 
 bool RunnerManager::buildCustomLocal(const QString& name, const QString& dir, const QJsonObject& source, QString* error)
@@ -165,7 +188,7 @@ bool RunnerManager::buildCustomLocal(const QString& name, const QString& dir, co
         return false;
     }
     const QString id = runner->id;
-    const QString key = QStringLiteral("local:") + dir.toLower();
+    const QString key = runner->settingsKey();
     m_custom.insert_or_assign(id, *runner);
     QVariantMap stored = source.toVariantMap();
     stored.insert(QStringLiteral("localDir"), dir);
@@ -794,7 +817,7 @@ bool RunnerManager::startInstall(const QString& id, const RunnerSpec& chosen, QS
             if (installed && installed->custom) {
                 m_installedCustom.insert(id);
                 if (m_settings)
-                    m_settings->markCustomRunnerInstalled(installed->repo);
+                    m_settings->markCustomRunnerInstalled(installed->settingsKey());
             }
         }
         if (m_rebuild && m_rebuild->id == id) {
@@ -902,7 +925,7 @@ bool RunnerManager::removeCustomRunner(QString id, const QString& fallbackRunner
                                  : fallbackRunner;
     // the settings go first: each write reaches the pages through applyLocations() while the runner is
     // still known, and the catalogue signal that follows a moment later takes the card away
-    m_settings->removeCustomRunner(spec->repo, id, fallback);
+    m_settings->removeCustomRunner(spec->settingsKey(), id, fallback);
     m_custom.erase(id);
     m_installedCustom.remove(id);
     m_errors.remove(id);
@@ -965,7 +988,7 @@ bool RunnerManager::locate(const QString& id, const QString& folder, QString* er
                           .arg(spec->name, QDir::toNativeSeparators(dir), executable));
     }
     m_installedCustom.insert(id);
-    m_settings->markCustomRunnerInstalled(spec->repo);
+    m_settings->markCustomRunnerInstalled(spec->settingsKey());
     m_sizes.remove(id);
     emit changed(id);
     emit stateChanged(id);

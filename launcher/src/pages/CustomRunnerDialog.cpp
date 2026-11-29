@@ -29,6 +29,8 @@ public:
         , m_services(services)
         , m_network(new QNetworkAccessManager(this))
         , m_url(new QLineEdit)
+        , m_descLabel(new Label(QStringLiteral("Description"), Label::Style::Small, Theme::Role::Text2))
+        , m_desc(new QLineEdit)
         , m_status(new Label({}, Label::Style::Small, Theme::Role::Text2))
         , m_action(new Button(QStringLiteral("Check repository"), Button::Variant::Primary, Button::Size::Small))
     {
@@ -56,6 +58,16 @@ public:
             inspectLocal();
         });
         body()->addSpacing(12);
+        m_descLabel->setWordWrap(true);
+        body()->addWidget(m_descLabel);
+        m_desc->setObjectName(QStringLiteral("customRunnerDescription"));
+        m_desc->setAccessibleName(QStringLiteral("Runner description"));
+        m_desc->setPlaceholderText(QStringLiteral("What this build is (optional)"));
+        m_desc->setProperty("framed", true);
+        m_desc->setMaxLength(CustomRunner::kLocalSummaryMaxLength);
+        body()->addWidget(m_desc);
+        m_descLabel->hide();
+        m_desc->hide();
         m_status->setObjectName(QStringLiteral("customRunnerStatus"));
         m_status->setTextFormat(Qt::PlainText);
         m_status->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -70,6 +82,8 @@ public:
         connect(m_url, &QLineEdit::textChanged, this, [this] {
             m_source = {};
             m_localDir = {};
+            m_descLabel->hide();
+            m_desc->hide();
             m_action->setText(QStringLiteral("Check repository"));
             m_action->setEnabled(!m_url->text().trimmed().isEmpty());
             m_status->clear();
@@ -92,9 +106,10 @@ public:
             }
             QString error;
             bool ok = false;
-            if (!m_localDir.isEmpty())
+            if (!m_localDir.isEmpty()) {
+                m_source.insert(QStringLiteral("summary"), m_desc->text().trimmed());
                 ok = m_services.runners.buildCustomLocal(m_localName, m_localDir, m_source, &error);
-            else
+            } else
                 ok = m_services.runners.buildCustom(m_repo, m_source, &error);
             if (ok)
                 dismiss();
@@ -244,6 +259,9 @@ private:
         m_localName = QDir(dir).dirName();
         m_repo = {};
         m_source = pinned;
+        m_desc->setText(CustomRunner::defaultLocalSummary());
+        m_descLabel->show();
+        m_desc->show();
         m_url->setReadOnly(false);
         m_action->setText(QStringLiteral("Build and install"));
         m_action->setEnabled(true);
@@ -253,6 +271,8 @@ private:
     Services& m_services;
     QNetworkAccessManager* m_network;
     QLineEdit* m_url;
+    Label* m_descLabel;
+    QLineEdit* m_desc;
     Label* m_status;
     Button* m_action;
     QString m_repo;

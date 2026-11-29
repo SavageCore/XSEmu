@@ -15,6 +15,10 @@ bool matchesVictoryLocal(const QString& dir, bool* needsTables);
 // The folder's own GitHub remote ("owner/name"): what a local runner's card
 // names instead of a fake URL. Empty when the folder is no GitHub checkout.
 QString gitHubRepo(const QString& dir);
+// Shown on a fresh local runner until the user writes their own.
+QString defaultLocalSummary();
+// Longest description a local runner keeps; the edit fields cap input at it too.
+inline constexpr int kLocalSummaryMaxLength = 140;
 bool matchesVictory(const QJsonObject& tree, bool* needsTables);
 // The pre-cache command the fork defines in apps/victory/src/main.rs at the pinned commit: "warm"
 // (warm <paths>), "translate" (translate --cache --pipelines <paths>), or empty when the source shows

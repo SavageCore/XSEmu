@@ -103,6 +103,12 @@ QString gitHubRepo(const QString& dir)
     return {};
 }
 
+// Shown on a fresh local runner until the user writes their own.
+QString defaultLocalSummary()
+{
+    return QStringLiteral("Local Victory-compatible source build.");
+}
+
 bool matchesVictory(const QJsonObject& tree, bool* needsTables)
 {
     if (tree.value(QStringLiteral("truncated")).toBool())
@@ -251,7 +257,10 @@ std::optional<RunnerSpec> victoryLocal(const QString& name, const QString& dir, 
     // the folder).
     spec.repo = gitHubRepo(dir);
     spec.badge = QStringLiteral("Custom local");
-    spec.summary = QStringLiteral("Local VIctory-compatible source build.");
+    // The user's own words when they wrote some at import or later; the stock
+    // line until then.
+    const QString summary = source.value(QStringLiteral("summary")).toString().trimmed().left(kLocalSummaryMaxLength);
+    spec.summary = summary.isEmpty() ? defaultLocalSummary() : summary;
     spec.custom = true;
     spec.windowsOnly = true;
     spec.install = RunnerSpec::Install::BuildFromSource;

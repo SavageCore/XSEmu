@@ -157,6 +157,8 @@ private slots:
     void removeAsksOnlyForAnInstalledRunner();
     void removingRepairsTheDefaultAndGameChoices();
     void customRunnerCardOffersRemoveInEveryState();
+    void localRunnerNamingAndDescription();
+    void localRunnerDescriptionIsEditableAndSurvivesRestart();
 };
 
 void TestCustomRunner::onlyAcceptsGitHubRepositoryUrls()
@@ -801,6 +803,113 @@ void TestCustomRunner::customRunnerCardOffersRemoveInEveryState()
         QCOMPARE(locate->isVisibleTo(card), c.state == RunnerManager::State::Missing);
         QVERIFY(!uninstall->isVisibleTo(card));
     }
+}
+
+void TestCustomRunner::localRunnerNamingAndDescription()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString folder = dir.filePath(QStringLiteral("VIctory-NVIDIA"));
+    QVERIFY(QDir().mkpath(folder + QStringLiteral("/.git")));
+    const auto writeConfig = [&](const QByteArray& text) {
+        QFile config(folder + QStringLiteral("/.git/config"));
+        QVERIFY(config.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text));
+        QVERIFY(config.write(text) == text.size());
+    };
+    writeConfig("[remote \"origin\"]\n\turl = git@github.com:SavageCore/VIctory-NVIDIA.git\n"
+                "[remote \"upstream\"]\n\turl = https://github.com/trustno1-coder/VIctory-NVIDIA.git\n");
+    // origin names the runner when both remotes exist
+    QCOMPARE(CustomRunner::gitHubRepo(folder), QStringLiteral("SavageCore/VIctory-NVIDIA"));
+    writeConfig("[remote \"upstream\"]\n\turl = https://github.com/trustno1-coder/VIctory-NVIDIA/\n");
+    QCOMPARE(CustomRunner::gitHubRepo(folder), QStringLiteral("trustno1-coder/VIctory-NVIDIA"));
+    writeConfig("[core]\n\trepositoryformatversion = 0\n");
+    QVERIFY(CustomRunner::gitHubRepo(folder).isEmpty());
+    QVERIFY(CustomRunner::gitHubRepo(dir.filePath(QStringLiteral("missing"))).isEmpty());
+
+    QJsonObject data{{QStringLiteral("needsTables"), false},
+                     {QStringLiteral("precache"), QStringLiteral("warm")},
+                     {QStringLiteral("play"), true},
+                     {QStringLiteral("summary"), QStringLiteral("  My water build  ")}};
+    const auto spec = CustomRunner::victoryLocal(QStringLiteral("VIctory-NVIDIA"), folder, data);
+    QVERIFY(spec);
+    QCOMPARE(spec->summary, QStringLiteral("My water build"));
+    QCOMPARE(spec->settingsKey(), QStringLiteral("local:") + folder.toLower());
+    QCOMPARE(spec->launchArgs.first(), QStringLiteral("play"));
+    // an empty description falls back to the stock line, within the length cap
+    QJsonObject blank{{QStringLiteral("needsTables"), false}};
+    const auto stock = CustomRunner::victoryLocal(QStringLiteral("VIctory-NVIDIA"), folder, blank);
+    QVERIFY(stock);
+    QCOMPARE(stock->summary, CustomRunner::defaultLocalSummary());
+    QJsonObject overlong{{QStringLiteral("needsTables"), false},
+                         {QStringLiteral("summary"), QString(400, QLatin1Char('x'))}};
+    QCOMPARE(CustomRunner::victoryLocal(QStringLiteral("VIctory-NVIDIA"), folder, overlong)->summary.size(),
+             CustomRunner::kLocalSummaryMaxLength);
+}
+
+void TestCustomRunner::localRunnerDescriptionIsEditableAndSurvivesRestart()
+{
+#ifndef Q_OS_WIN
+    QSKIP("Adding custom runners requires Windows.");
+#endif
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QByteArray oldPath = qgetenv("PATH");
+    const auto restore = qScopeGuard([&] { qputenv("PATH", oldPath); });
+    QStandardPaths::setTestModeEnabled(true);
+    qputenv("XSEMU_LAUNCHER_DATA", dir.filePath(QStringLiteral("launcher")).toUtf8());
+    qputenv("XSEMU_RUNNERS_DIR", dir.filePath(QStringLiteral("runners")).toUtf8());
+    qputenv("XCL_DATA_ROOT", dir.filePath(QStringLiteral("core")).toUtf8());
+    qputenv("XCL_DXIL_CACHE", dir.filePath(QStringLiteral("cache")).toUtf8());
+    qputenv("PATH", dir.path().toUtf8() + QDir::listSeparator().toLatin1() + oldPath);
+    Theme::instance().install(*qApp);
+    const QString extension = QFileInfo(QStringLiteral(XSEMU_FAKE_CUSTOM_TOOLS)).suffix();
+    for (const QString& tool : {QStringLiteral("git"), QStringLiteral("cargo")}) {
+        const QString path = dir.filePath(extension.isEmpty() ? tool : tool + QLatin1Char('.') + extension);
+        QVERIFY(QFile::copy(QStringLiteral(XSEMU_FAKE_CUSTOM_TOOLS), path));
+        QVERIFY(QFile::setPermissions(path, QFile::permissions(path) | QFile::ExeOwner));
+    }
+    const QString folder = dir.filePath(QStringLiteral("VIctory-NVIDIA"));
+    QVERIFY(QDir().mkpath(folder + QStringLiteral("/.git")));
+    QFile config(folder + QStringLiteral("/.git/config"));
+    QVERIFY(config.open(QIODevice::WriteOnly | QIODevice::Text));
+    QVERIFY(config.write("[remote \"origin\"]\n\turl = https://github.com/SavageCore/VIctory-NVIDIA.git\n") > 0);
+    QJsonObject data{{QStringLiteral("needsTables"), false},
+                     {QStringLiteral("precache"), QStringLiteral("warm")},
+                     {QStringLiteral("play"), true},
+                     {QStringLiteral("summary"), QStringLiteral("My port branch")}};
+    const auto made = CustomRunner::victoryLocal(QStringLiteral("VIctory-NVIDIA"), folder, data);
+    QVERIFY(made);
+    const QString id = made->id;
+    Services s;
+    QSignalSpy finished(&s.runners, &RunnerManager::installFinished);
+    QString error;
+    QVERIFY2(s.runners.buildCustomLocal(QStringLiteral("VIctory-NVIDIA"), folder, data, &error), qPrintable(error));
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 20000);
+    QVERIFY2(finished.first().at(1).toBool(), qPrintable(finished.first().at(2).toString()));
+    QVERIFY(s.runners.isRunnable(id));
+    QCOMPARE(s.runners.spec(id)->summary, QStringLiteral("My port branch"));
+    QCOMPARE(s.runners.spec(id)->repo, QStringLiteral("SavageCore/VIctory-NVIDIA"));
+
+    RunnersPage runners(s);
+    runners.resize(1280, 800);
+    runners.show();
+    QVERIFY(visibleTexts(&runners).contains(QStringLiteral("My port branch")));
+
+    QVERIFY2(s.runners.setCustomSummary(id, QStringLiteral("  Water build  "), &error), qPrintable(error));
+    QCOMPARE(s.runners.spec(id)->summary, QStringLiteral("Water build"));
+    QVERIFY(visibleTexts(&runners).contains(QStringLiteral("Water build")));
+
+    QVERIFY2(s.runners.setCustomSummary(id, QString(), &error), qPrintable(error));
+    QCOMPARE(s.runners.spec(id)->summary, CustomRunner::defaultLocalSummary());
+    QVERIFY2(s.runners.setCustomSummary(id, QStringLiteral("Water build"), &error), qPrintable(error));
+    {
+        Services again;
+        QCOMPARE(again.runners.spec(id)->summary, QStringLiteral("Water build"));
+    }
+    QString refused;
+    QVERIFY(!s.runners.setCustomSummary(QStringLiteral("xsemu"), QStringLiteral("x"), &refused));
+    QVERIFY(!refused.isEmpty());
+    QVERIFY(!s.runners.setCustomSummary(QStringLiteral("missing"), QStringLiteral("x"), &refused));
 }
 
 QTEST_MAIN(TestCustomRunner)

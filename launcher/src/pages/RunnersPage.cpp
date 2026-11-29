@@ -4,6 +4,7 @@
 #include "PageScaffold.h"
 #include "RunnerUi.h"
 #include "app/Services.h"
+#include "core/CustomRunner.h"
 #include "core/Format.h"
 #include "core/HardwareInfo.h"
 #include "core/LaunchConfig.h"
@@ -13,6 +14,7 @@
 #include "widgets/FlowLayout.h"
 #include "widgets/Button.h"
 #include "widgets/Card.h"
+#include "widgets/Dialog.h"
 #include "widgets/Icon.h"
 #include "widgets/InfoNote.h"
 #include "widgets/PageHeader.h"
@@ -25,6 +27,7 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
+#include <QLineEdit>
 #include <QUrl>
 #include <algorithm>
 #include <QGridLayout>
@@ -100,9 +103,19 @@ public:
         th->setSpacing(24);
         auto* about = new QVBoxLayout;
         about->setSpacing(12);
-        auto* summary = new Label(spec.summary, Label::Style::Body, Theme::Role::Text);
-        summary->setWordWrap(true);
-        about->addWidget(summary);
+        auto* summaryRow = new QWidget;
+        auto* summaryLayout = new QHBoxLayout(summaryRow);
+        summaryLayout->setContentsMargins(0, 0, 0, 0);
+        summaryLayout->setSpacing(8);
+        m_summary = new Label(spec.summary, Label::Style::Body, Theme::Role::Text);
+        m_summary->setWordWrap(true);
+        summaryLayout->addWidget(m_summary, 1);
+        m_editSummary = new Button(QStringLiteral("Edit description"), Button::Variant::Link, Button::Size::Tiny);
+        m_editSummary->setObjectName(QStringLiteral("edit-") + spec.id);
+        m_editSummary->setToolTip(QStringLiteral("Change the line under %1's name. Only runners added from a local folder have an editable description.").arg(spec.name));
+        m_editSummary->setVisible(spec.isLocal());
+        summaryLayout->addWidget(m_editSummary, 0, Qt::AlignTop);
+        about->addWidget(summaryRow);
         auto* capabilities = new FlowLayout(8, 6);
         if (Badge* b = RunnerUi::vendorBadge(spec))
             capabilities->addWidget(b);
@@ -291,6 +304,39 @@ public:
 
         connect(m_install, &Button::clicked, this, [this] { RunnerUi::confirmInstall(window(), m_s, m_spec.id); });
         connect(m_cancel, &Button::clicked, this, [this] { m_s.runners.cancel(); });
+        connect(m_editSummary, &Button::clicked, this, [this] {
+            const RunnerSpec* live = m_s.runners.spec(m_spec.id);
+            if (!live)
+                return;
+            auto* d = new Dialog(window(), 480);
+            d->setObjectName(QStringLiteral("editRunnerDescription"));
+            d->setTitle(QStringLiteral("Edit description"));
+            auto* lead = new Label(QStringLiteral("Shown on %1's card. Clear it to restore the stock line.").arg(m_spec.name),
+                                   Label::Style::Small, Theme::Role::Text2);
+            lead->setWordWrap(true);
+            d->body()->addWidget(lead);
+            d->body()->addSpacing(12);
+            auto* edit = new QLineEdit(live->summary);
+            edit->setProperty("framed", true);
+            edit->setMaxLength(CustomRunner::kLocalSummaryMaxLength);
+            edit->selectAll();
+            d->body()->addWidget(edit);
+            auto* save = new Button(QStringLiteral("Save"), Button::Variant::Primary, Button::Size::Small);
+            auto* cancel = new Button(QStringLiteral("Cancel"), Button::Variant::Secondary, Button::Size::Small);
+            connect(cancel, &Button::clicked, d, &Dialog::dismiss);
+            const QString id = m_spec.id;
+            connect(save, &Button::clicked, d, [d, edit, id, this] {
+                QString error;
+                if (m_s.runners.setCustomSummary(id, edit->text(), &error))
+                    d->dismiss();
+                else
+                    showNote(false, error);
+            });
+            d->addButton(cancel);
+            d->addButton(save);
+            d->open();
+            edit->setFocus();
+        });
         connect(m_location, &Button::clicked, this, [this] { RunnerUi::changeLocation(window(), m_s, m_spec.id); });
         connect(m_locate, &Button::clicked, this, [this] { RunnerUi::locateCustomRunner(window(), m_s, m_spec.id); });
         connect(m_remove, &Button::clicked, this, [this] { RunnerUi::confirmRemoveCustomRunner(window(), m_s, m_spec.id); });
@@ -475,6 +521,8 @@ private:
     Badge* m_default;
     Label* m_detail;
     Label* m_repo = nullptr;
+    Label* m_summary = nullptr;
+    Button* m_editSummary = nullptr;
     Button* m_makeDefault;
     Button* m_uninstall;
     Button* m_locate;

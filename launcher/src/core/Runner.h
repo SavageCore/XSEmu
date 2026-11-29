@@ -64,6 +64,14 @@ struct RunnerSpec {
     QString tree;            //   its tree id, checked after the checkout; empty: the commit alone is checked
     QString localSource;     // BuildFromSource from a local folder: canonical path; empty: GitHub clone
     bool isLocal() const { return !localSource.isEmpty(); }
+    // Key of this runner's entry in AppSettings::customRunners(): the repository
+    // for a GitHub source build, the folder for a local one. Empty when built in.
+    QString settingsKey() const
+    {
+        if (!custom)
+            return {};
+        return isLocal() ? QStringLiteral("local:") + localSource.toLower() : repo.toLower();
+    }
     QStringList remotes;     //   fetched from in order until one has the pin; empty: cloneUrl()
     QStringList toolchains;  //   bootstrapped first, in order: "git", "msvc" (VS C++ build tools), "rust"
     struct Fetch {

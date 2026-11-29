@@ -166,6 +166,9 @@ public:
     // It has been installed at least once: from now on a folder that is gone makes it "Not found"
     // rather than never installed, so the card offers Locate/Remove instead of Install.
     void markCustomRunnerInstalled(const QString& repo);
+    // Change one field of a user-added runner's stored entry (its settings key
+    // in any letter case); false when no entry has that key.
+    bool setCustomRunnerValue(const QString& key, const QString& field, const QVariant& value);
     // Forget a user-added runner (the entry whose repo matches, in any letter case): its entry, its
     // location, its switches, a default that named it (which becomes fallbackRunner) and every game's
     // "runner" override naming it. Files on disk are left alone.
