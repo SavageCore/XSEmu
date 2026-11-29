@@ -196,10 +196,12 @@ private:
                 request(QStringLiteral("/contents/apps/victory/src/main.rs?ref=%1").arg(pin.commit),
                         [ready, source](const QJsonObject& file) {
                             QJsonObject pinned = source;
-                            const QString contract = CustomRunner::precacheContract(
-                                QByteArray::fromBase64(file.value(QStringLiteral("content")).toString().toUtf8()));
+                            const QByteArray mainRs =
+                                QByteArray::fromBase64(file.value(QStringLiteral("content")).toString().toUtf8());
+                            const QString contract = CustomRunner::precacheContract(mainRs);
                             if (!contract.isEmpty())
                                 pinned.insert(QStringLiteral("precache"), contract);
+                            pinned.insert(QStringLiteral("play"), CustomRunner::launchCommand(mainRs) == QLatin1String("play"));
                             ready(pinned);
                         },
                         [this, ready, source](int code) {
@@ -233,7 +235,8 @@ private:
             return;
         }
         const QByteArray source = mainRs.readAll();
-        QJsonObject pinned{{QStringLiteral("needsTables"), needsTables}};
+        QJsonObject pinned{{QStringLiteral("needsTables"), needsTables},
+                           {QStringLiteral("play"), CustomRunner::launchCommand(source) == QLatin1String("play")}};
         const QString contract = CustomRunner::precacheContract(source);
         if (!contract.isEmpty())
             pinned.insert(QStringLiteral("precache"), contract);

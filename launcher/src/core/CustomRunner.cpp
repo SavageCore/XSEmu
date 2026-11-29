@@ -155,7 +155,40 @@ QString precacheContract(const QByteArray& mainRs)
     return {};
 }
 
-static void applyVictoryPrecache(RunnerSpec& spec, const QString& contract)
+static void applyVictoryPrecache(RunnerSpec& spec, const QString& contract);
+
+QString launchCommand(const QByteArray& mainRs)
+{
+    // Play-based forks run through `play` (settings menu, preload, per-game
+    // paths); older forks run through `run --execute`.
+    static const QRegularExpression play(QStringLiteral(R"(\bPlay\s*[\(\{])"));
+    if (play.match(QString::fromUtf8(mainRs)).hasMatch())
+        return QStringLiteral("play");
+    return QStringLiteral("run");
+}
+
+static void applyVictoryCli(RunnerSpec& spec, const QString& contract, bool playLineage)
+{
+    if (playLineage)
+        spec.launchArgs = {QStringLiteral("play"), QStringLiteral("{gameExe}")};
+    else
+        spec.launchArgs = {QStringLiteral("run"), QStringLiteral("{gameExe}"), QStringLiteral("--execute"),
+                           QStringLiteral("--console"), QStringLiteral("{console}")};
+    if (contract == QLatin1String("warm")) {
+        if (playLineage) {
+            // `warm` reads the game from the config the launcher writes before
+            // the step; it takes no folder argument.
+            spec.precache = {{{QStringLiteral("shaders"), QStringLiteral("--jobs"), QStringLiteral("{jobs}"), QStringLiteral("{gameDir}")},
+                              QStringLiteral("victory-shaders"), false, RunnerSpec::PrecacheCancel::Kill, QStringLiteral("Translating shaders")},
+                             {{QStringLiteral("warm"), QStringLiteral("--used"), QStringLiteral("--jobs"), QStringLiteral("{jobs}")},
+                              QStringLiteral("victory-warm"), false, RunnerSpec::PrecacheCancel::Kill, QStringLiteral("Building pipelines")}};
+            spec.precacheMethod = QStringLiteral("victory.exe shaders + warm --used");
+            spec.precacheNote = QStringLiteral("Translates the game's shaders, then builds the pipelines earlier runs used. Run the game once first so warm --used has a used-pipeline list.");
+            return;
+        }
+    }
+    applyVictoryPrecache(spec, contract);
+}
 {
     if (contract == QLatin1String("warm")) {
         spec.precache = {{{QStringLiteral("warm"), QStringLiteral("--jobs"), QStringLiteral("{jobs}"), QStringLiteral("{gameDir}")},
@@ -201,7 +234,6 @@ std::optional<RunnerSpec> victory(const QString& repo, const QJsonObject& source
                         QStringLiteral("-p"), QStringLiteral("victory"), QStringLiteral("--bin"), QStringLiteral("victory")}};
     spec.executable = QStringLiteral("victory.exe");
     spec.artifacts = {{QStringLiteral("x86_64-pc-windows-msvc/release/victory.exe"), spec.executable}};
-    spec.launchArgs = {QStringLiteral("run"), QStringLiteral("{gameExe}"), QStringLiteral("--execute"), QStringLiteral("--console"), QStringLiteral("{console}")};
     spec.cacheDir = QStringLiteral("{runnerDir}/cache");
     spec.environment = {{QStringLiteral("VICTORY_CONFIG"), QStringLiteral("{runnerDir}/data/victory.toml")},
                         {QStringLiteral("VICTORY_CACHE_DIR"), spec.cacheDir},
@@ -211,9 +243,10 @@ std::optional<RunnerSpec> victory(const QString& repo, const QJsonObject& source
                         {QStringLiteral("cache_dir"), spec.cacheDir, true},
                         {QStringLiteral("data_dir"), QStringLiteral("{runnerDir}/data"), true}};
     // forks differ: the import read the fork's own CLI at the pinned commit and recorded which
-    // pre-cache command it has, so the steps are that command and a fork with neither gets none
+    // pre-cache command and which launch command it has, so the steps are that fork's own
+    // commands and a fork with neither gets none
     const QString contract = source.value(QStringLiteral("precache")).toString();
-    applyVictoryPrecache(spec, contract);
+    applyVictoryCli(spec, contract, source.value(QStringLiteral("play")).toBool(false));
     spec.clearEnvironment = {QStringLiteral("VICTORY_KEYS")};
     return spec;
 }
@@ -245,7 +278,6 @@ std::optional<RunnerSpec> victoryLocal(const QString& name, const QString& dir, 
                         QStringLiteral("-p"), QStringLiteral("victory"), QStringLiteral("--bin"), QStringLiteral("victory")}};
     spec.executable = QStringLiteral("victory.exe");
     spec.artifacts = {{QStringLiteral("x86_64-pc-windows-msvc/release/victory.exe"), spec.executable}};
-    spec.launchArgs = {QStringLiteral("run"), QStringLiteral("{gameExe}"), QStringLiteral("--execute"), QStringLiteral("--console"), QStringLiteral("{console}")};
     spec.cacheDir = QStringLiteral("{runnerDir}/cache");
     spec.environment = {{QStringLiteral("VICTORY_CONFIG"), QStringLiteral("{runnerDir}/data/victory.toml")},
                         {QStringLiteral("VICTORY_CACHE_DIR"), spec.cacheDir},
@@ -255,7 +287,7 @@ std::optional<RunnerSpec> victoryLocal(const QString& name, const QString& dir, 
                         {QStringLiteral("cache_dir"), spec.cacheDir, true},
                         {QStringLiteral("data_dir"), QStringLiteral("{runnerDir}/data"), true}};
     const QString contract = source.value(QStringLiteral("precache")).toString();
-    applyVictoryPrecache(spec, contract);
+    applyVictoryCli(spec, contract, source.value(QStringLiteral("play")).toBool(false));
     spec.clearEnvironment = {QStringLiteral("VICTORY_KEYS")};
     return spec;
 }

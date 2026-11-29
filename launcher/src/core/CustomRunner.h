@@ -20,6 +20,8 @@ bool matchesVictory(const QJsonObject& tree, bool* needsTables);
 // (warm <paths>), "translate" (translate --cache --pipelines <paths>), or empty when the source shows
 // neither, so a fork that cannot pre-cache is never offered one it does not implement.
 QString precacheContract(const QByteArray& mainRs);
+// "play" when the CLI defines a Play command, else "run".
+QString launchCommand(const QByteArray& mainRs);
 std::optional<RunnerSpec> victory(const QString& repo, const QJsonObject& source);
 // Local-folder runner: builds the checkout in place with the same steps, without cloning.
 std::optional<RunnerSpec> victoryLocal(const QString& name, const QString& dir, const QJsonObject& source);
