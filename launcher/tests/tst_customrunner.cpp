@@ -286,6 +286,11 @@ void TestCustomRunner::localRunnerUsesTheBinaryItsCargoDeclares()
     const QStringList& step = spec->buildSteps.first();
     QCOMPARE(step.value(step.indexOf(QStringLiteral("-p")) + 1), QStringLiteral("victory"));
     QCOMPARE(step.value(step.indexOf(QStringLiteral("--bin")) + 1), QStringLiteral("whiplash-nvidia"));
+    QVERIFY(spec->launchArgs.contains(QStringLiteral("{seriesS}")));
+    const auto seriesSArgs = RunnerSpec::expand(spec->launchArgs, spec->tokens(QString(), QString(), QString(), QStringLiteral("lockhart"), 0));
+    QVERIFY(seriesSArgs.contains(QStringLiteral("--series-s")));
+    const auto seriesXArgs = RunnerSpec::expand(spec->launchArgs, spec->tokens(QString(), QString(), QString(), QStringLiteral("anaconda"), 0));
+    QVERIFY(!seriesXArgs.contains(QStringLiteral("--series-s")));
     QVERIFY(spec->runtimeFetchArgs.isEmpty()); // Whiplash has no getter
     QVERIFY(spec->runtimeFetchFromNuget);
     const QByteArray withGetter = "[package]\nname = \"victory\"\n\n[[bin]]\nname = \"whiplash-nvidia\"\n"

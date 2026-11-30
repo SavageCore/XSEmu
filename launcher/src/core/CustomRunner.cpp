@@ -176,7 +176,9 @@ static void applyVictoryPrecache(RunnerSpec& spec, const QString& contract);
 static void applyVictoryCli(RunnerSpec& spec, const QString& contract, bool playLineage)
 {
     if (playLineage)
-        spec.launchArgs = {QStringLiteral("play"), QStringLiteral("{gameExe}")};
+        // Local forks must receive the per-game/global Console choice: Whiplash's Series X
+        // upscaler patching is omitted, and frame generation needs --series-s here.
+        spec.launchArgs = {QStringLiteral("play"), QStringLiteral("{gameExe}"), QStringLiteral("{seriesS}")};
     else
         spec.launchArgs = {QStringLiteral("run"), QStringLiteral("{gameExe}"), QStringLiteral("--execute"),
                            QStringLiteral("--console"), QStringLiteral("{console}")};
