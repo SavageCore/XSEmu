@@ -177,6 +177,7 @@ private slots:
     void detectsCompatibleLayoutAndOptionalTables();
     void readsTheForksPrecacheCommand();
     void pinSurvivesRestartWithoutChangingRecommendations();
+    void remoteRunnerRecoversContractFromPinnedCheckout();
     void launchCommandUsesSelectedConsole();
     void rejectsNonWindowsBuildOutput();
     void buildsPinnedSourceAndPublishesTheExe();
@@ -308,6 +309,36 @@ void TestCustomRunner::pinSurvivesRestartWithoutChangingRecommendations()
     QCOMPARE(manager.spec(spec->id)->tree, spec->tree);
     QVERIFY(!Runners::find(spec->id));
     QCOMPARE(manager.spec(spec->id)->recommendFor, RunnerSpec::Vendor::Any);
+}
+
+void TestCustomRunner::remoteRunnerRecoversContractFromPinnedCheckout()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QByteArray oldRunners = qgetenv("XSEMU_RUNNERS_DIR");
+    const auto restore = qScopeGuard([&] {
+        if (oldRunners.isEmpty())
+            qunsetenv("XSEMU_RUNNERS_DIR");
+        else
+            qputenv("XSEMU_RUNNERS_DIR", oldRunners);
+    });
+    qputenv("XSEMU_RUNNERS_DIR", dir.filePath(QStringLiteral("runners")).toUtf8());
+    const auto spec = CustomRunner::victory(QStringLiteral("kayu-fg/victory-nvidia-kayu"), source());
+    QVERIFY(spec);
+    QVERIFY(!spec->launchArgs.first().startsWith(QStringLiteral("play")));
+    // A legacy remote install has no contract in runner.json, but its pinned checkout does.
+    QVERIFY(writeVictoryFolder(spec->checkoutDir()));
+    AppSettings settings(dir.filePath(QStringLiteral("settings.ini")));
+    settings.setCustomRunner(spec->repo, source().toVariantMap());
+    RunnerManager manager;
+    manager.setSettings(&settings);
+    const RunnerSpec* recovered = manager.spec(spec->id);
+    QVERIFY(recovered);
+    QCOMPARE(recovered->launchArgs.first(), QStringLiteral("play"));
+    QCOMPARE(recovered->precache.size(), 2);
+    QCOMPARE(recovered->precache.at(1).args.first(), QStringLiteral("warm"));
+    QVERIFY(recovered->precache.at(1).args.contains(QStringLiteral("--used")));
+    QVERIFY(!recovered->precache.at(1).args.contains(QStringLiteral("{gameDir}")));
 }
 
 void TestCustomRunner::launchCommandUsesSelectedConsole()

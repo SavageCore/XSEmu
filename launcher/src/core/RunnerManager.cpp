@@ -100,22 +100,38 @@ void RunnerManager::setSettings(AppSettings* settings)
             runner = CustomRunner::victory(it.key(), QJsonObject::fromVariantMap(source));
         if (!runner)
             continue;
-        if (runner->isLocal()) {
-            // The install record holds the contract the program on disk was built with;
-            // prefer it over the import-time values so a restart never reattaches stale flags.
-            // A present "play" field marks a complete installed contract (its "precache" may
-            // be explicitly absent, meaning the source defines none); records without it are
-            // legacy metadata the settings keep as they are.
-            const QJsonObject rec = installRecord(runner->id);
-            if (rec.contains(QStringLiteral("play"))) {
-                QJsonObject merged = QJsonObject::fromVariantMap(source);
-                merged.insert(QStringLiteral("play"), rec.value(QStringLiteral("play")));
-                if (rec.contains(QStringLiteral("precache")))
-                    merged.insert(QStringLiteral("precache"), rec.value(QStringLiteral("precache")));
+        // The install record holds the contract the program on disk was built with; prefer it over
+        // import-time values so a restart never reattaches stale flags. A present "play" field marks
+        // a complete installed contract (its "precache" may be absent, meaning the source defines none).
+        // Remote imports made before contracts were recorded can still recover theirs from the pinned
+        // checkout, which keeps the launch and warm-up commands in step with the installed executable.
+        QJsonObject merged = QJsonObject::fromVariantMap(source);
+        bool hasContract = false;
+        const QJsonObject rec = installRecord(runner->id);
+        if (rec.contains(QStringLiteral("play"))) {
+            merged.insert(QStringLiteral("play"), rec.value(QStringLiteral("play")));
+            if (rec.contains(QStringLiteral("precache")))
+                merged.insert(QStringLiteral("precache"), rec.value(QStringLiteral("precache")));
+            else
+                merged.remove(QStringLiteral("precache"));
+            hasContract = true;
+        } else if (!runner->isLocal()) {
+            if (const auto contract = CustomRunner::readLocalContract(runner->checkoutDir())) {
+                merged.insert(QStringLiteral("play"), contract->play);
+                if (!contract->precache.isEmpty())
+                    merged.insert(QStringLiteral("precache"), contract->precache);
                 else
                     merged.remove(QStringLiteral("precache"));
+                hasContract = true;
+            }
+        }
+        if (hasContract) {
+            if (runner->isLocal()) {
                 if (const auto refreshed = CustomRunner::victoryLocal(source.value(QStringLiteral("name")).toString(),
                                                                        source.value(QStringLiteral("localDir")).toString(), merged))
+                    runner = refreshed;
+            } else {
+                if (const auto refreshed = CustomRunner::victory(it.key(), merged))
                     runner = refreshed;
             }
         }
