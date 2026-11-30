@@ -88,6 +88,9 @@ struct RunnerSpec {
     // Direct3D 12 stops at shader model 6.5 (relative to its install dir), and where to get it.
     QString runtimeFile;
     QString runtimeHint;
+    // Run the staged executable with these arguments to fetch runtimeFile before publishing it.
+    // Empty when the fork has no getter and the file must be placed by hand.
+    QStringList runtimeFetchArgs;
 
     // Tokens in arguments and environment: {gameDir} {gameExe} {gameExeDir} {titleId} {console}
     // ("series-s"/"series-x") {consoleType} ("lockhart"/"anaconda", as xcl.toml names them)

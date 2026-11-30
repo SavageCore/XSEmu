@@ -82,6 +82,7 @@ private:
     void ensureGit();
     void ensureMsvc();
     void ensureRust();
+    void finishWithRuntime(const QString& stagingDir);
     void finishInstall(const QString& appDir);
     void log(const QString& line);
 

@@ -16,6 +16,7 @@
 #include "widgets/Dialog.h"
 #include "widgets/Text.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -31,6 +32,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QThread>
+#include <QUrl>
 
 #include <utility>
 #include <vector>
@@ -191,6 +193,7 @@ private slots:
     void rebuildInstalledCustomRunnerInPlace();
     void rebuildWarmStepUsesFullArguments();
     void rebuildPrecacheRunsEveryStep();
+    void releaseRunnerFetchesD3d12Runtime();
 };
 
 void TestCustomRunner::onlyAcceptsGitHubRepositoryUrls()
@@ -1048,6 +1051,8 @@ void TestCustomRunner::rebuildWarmStepUsesFullArguments()
     QCOMPARE(spec->precache.at(1).argsFor(true), full);
     QCOMPARE(spec->precache.at(1).argsFor(false),
              (QStringList{QStringLiteral("warm"), QStringLiteral("--used"), QStringLiteral("--jobs"), QStringLiteral("{jobs}")}));
+    const auto tokens = spec->tokens(QString(), QString(), QString(), QStringLiteral("lockhart"), 0);
+    QCOMPARE(spec->processEnvironment(tokens, {}, false).value(QStringLiteral("VICTORY_WARMUP_RESTART")), QStringLiteral("0"));
 }
 
 void TestCustomRunner::rebuildPrecacheRunsEveryStep()
@@ -1157,6 +1162,58 @@ void TestCustomRunner::rebuildPrecacheRunsEveryStep()
         for (const Button* button : page.findChildren<Button*>())
             QVERIFY(!(button->isVisibleTo(&page) && button->text().startsWith(QStringLiteral("Pre-cache"))));
     }
+}
+
+void TestCustomRunner::releaseRunnerFetchesD3d12Runtime()
+{
+#ifndef Q_OS_WIN
+    QSKIP("The prebuilt Windows runner installs its Agility runtime on Windows 10.");
+#endif
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QByteArray oldRunners = qgetenv("XSEMU_RUNNERS_DIR");
+    const QByteArray oldBuild = qgetenv("XSEMU_WINDOWS_BUILD");
+    const auto restore = qScopeGuard([&] {
+        if (oldRunners.isEmpty())
+            qunsetenv("XSEMU_RUNNERS_DIR");
+        else
+            qputenv("XSEMU_RUNNERS_DIR", oldRunners);
+        if (oldBuild.isEmpty())
+            qunsetenv("XSEMU_WINDOWS_BUILD");
+        else
+            qputenv("XSEMU_WINDOWS_BUILD", oldBuild);
+    });
+    qputenv("XSEMU_RUNNERS_DIR", dir.filePath(QStringLiteral("runners")).toUtf8());
+    qputenv("XSEMU_WINDOWS_BUILD", "19045");
+    const QString asset = dir.filePath(QStringLiteral("victory.exe"));
+    QVERIFY(QFile::copy(QStringLiteral(XSEMU_FAKE_CUSTOM_TOOLS), asset));
+    QVERIFY(QFile::setPermissions(asset, QFile::permissions(asset) | QFile::ExeOwner));
+    QFile payload(asset);
+    QVERIFY(payload.open(QIODevice::ReadOnly));
+    const QByteArray bytes = payload.readAll();
+    payload.close();
+
+    RunnerSpec spec;
+    spec.id = QStringLiteral("release-d3d12-fixture");
+    spec.name = QStringLiteral("Release D3D12 fixture");
+    spec.install = RunnerSpec::Install::ReleaseAsset;
+    spec.releaseTag = QStringLiteral("v1");
+    spec.assetName = QStringLiteral("victory.exe");
+    spec.assetUrl = QUrl::fromLocalFile(asset).toString();
+    spec.assetSha256 = QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+    spec.executable = spec.assetName;
+    spec.runtimeFile = QStringLiteral("D3D12/D3D12Core.dll");
+    spec.runtimeFetchArgs = {QStringLiteral("get-d3d12")};
+
+    RunnerInstall installer(spec);
+    QSignalSpy finished(&installer, &RunnerInstall::finished);
+    installer.start();
+    QVERIFY(finished.count() == 1 || finished.wait(20000));
+    QVERIFY2(finished.first().at(0).toBool(), qPrintable(finished.first().at(1).toString()));
+    QVERIFY(QFileInfo::exists(QDir(spec.installDir()).filePath(spec.runtimeFile)));
+    QFile log(RunnerInstall::logPath(spec.id));
+    QVERIFY(log.open(QIODevice::ReadOnly));
+    QVERIFY(QString::fromUtf8(log.readAll()).contains(QStringLiteral("Fetching the Direct3D 12 runtime")));
 }
 
 QTEST_MAIN(TestCustomRunner)

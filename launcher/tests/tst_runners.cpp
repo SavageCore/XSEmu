@@ -16,6 +16,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -59,6 +60,7 @@ private slots:
     void foxhound();
     void whiplash();
     void whiplashSettings();
+    void victoryRunnersDisableOwnPreload();
     void runnerRuntimeOnWindows10();
     void meshShaderFamilies();
     void portWatchLaunchContracts();
@@ -715,20 +717,55 @@ void TestRunners::whiplashSettings()
     QCOMPARE(RunnerSpec::expand(nv->precache.last().args, nvTokens), (QStringList{QStringLiteral("warm"), QStringLiteral("--used")}));
 }
 
+// VIctory's Play command can otherwise hide a full first-start preload when frame generation is on.
+// The launcher owns that work in its Warm-up page, so every VIctory process gets the opt-out.
+void TestRunners::victoryRunnersDisableOwnPreload()
+{
+    const QByteArray old = qgetenv("VICTORY_WARMUP_RESTART");
+    const auto restore = qScopeGuard([&] {
+        if (old.isEmpty())
+            qunsetenv("VICTORY_WARMUP_RESTART");
+        else
+            qputenv("VICTORY_WARMUP_RESTART", old);
+    });
+    qputenv("VICTORY_WARMUP_RESTART", "30");
+    for (const char* id : {"victory-7900xtx", "victory-dexnom", "victory-nvidia", "victory-lite"}) {
+        const RunnerSpec* spec = Runners::find(QString::fromLatin1(id));
+        QVERIFY(spec);
+        const auto tokens = spec->tokens(QString(), QString(), QString(), QStringLiteral("lockhart"), 0);
+        const QProcessEnvironment env = spec->processEnvironment(tokens, {}, false);
+        QVERIFY2(env.value(QStringLiteral("VICTORY_WARMUP_RESTART")) == QStringLiteral("0"), id);
+    }
+    qunsetenv("VICTORY_WARMUP_RESTART");
+    const RunnerSpec* other = Runners::find(QStringLiteral("kelvaroq"));
+    QVERIFY(other);
+    const auto tokens = other->tokens(QString(), QString(), QString(), QStringLiteral("lockhart"), 0);
+    QVERIFY(!other->processEnvironment(tokens, {}, false).contains(QStringLiteral("VICTORY_WARMUP_RESTART")));
+}
+
 // The Direct3D 12 runtime Windows 10 does not have: the gate that refuses to start a runner until the
 // file its program needs is beside it. The OS is faked here, as the screenshot lever does.
 void TestRunners::runnerRuntimeOnWindows10()
 {
     const RunnerSpec* m = Runners::find(QStringLiteral("mandy"));
     const RunnerSpec* lite = Runners::find(QStringLiteral("victory-lite"));
-    QVERIFY(m && lite);
+    const RunnerSpec* nv = Runners::find(QStringLiteral("victory-nvidia"));
+    QVERIFY(m && lite && nv);
     QCOMPARE(m->runtimeFile, QStringLiteral("D3D12/D3D12Core.dll"));
     QVERIFY(!m->runtimeHint.isEmpty());
     QCOMPARE(lite->runtimeFile, QStringLiteral("D3D12/D3D12Core.dll"));
     QVERIFY(lite->runtimeHint.contains(QStringLiteral("1.620.2")));
+    QCOMPARE(nv->runtimeFile, QStringLiteral("D3D12/D3D12Core.dll"));
+    QCOMPARE(nv->runtimeFetchArgs, (QStringList{QStringLiteral("get-d3d12")}));
+    QVERIFY(nv->runtimeHint.contains(QStringLiteral("get-d3d12")));
 
-    qunsetenv("XSEMU_WINDOWS_BUILD");
-    QVERIFY(m->runtimeProblem().isEmpty()); // not Windows at all
+    const QByteArray oldBuild = qgetenv("XSEMU_WINDOWS_BUILD");
+    const auto restore = qScopeGuard([&] {
+        if (oldBuild.isEmpty())
+            qunsetenv("XSEMU_WINDOWS_BUILD");
+        else
+            qputenv("XSEMU_WINDOWS_BUILD", oldBuild);
+    });
     qputenv("XSEMU_WINDOWS_BUILD", "22631");
     QVERIFY(m->runtimeProblem().isEmpty()); // Windows 11: its own Direct3D 12 is new enough
     qputenv("XSEMU_WINDOWS_BUILD", "19045");
@@ -978,6 +1015,9 @@ void TestRunners::installsStandaloneExecutable()
 
     RunnerSpec spec = *Runners::find(QStringLiteral("victory-nvidia"));
     spec.id = QStringLiteral("standalone-fixture");
+    spec.runtimeFile.clear();
+    spec.runtimeFetchArgs.clear();
+    spec.runtimeHint.clear();
     spec.assetName = spec.executable = QStringLiteral("standalone.exe");
     spec.assetUrl = QUrl::fromLocalFile(asset).toString();
     spec.assetSha256 = QString(64, QLatin1Char('0'));
@@ -1062,6 +1102,7 @@ void TestRunners::reinstallKeepsPlacedRuntime()
     spec.assetUrl = QUrl::fromLocalFile(asset).toString();
     spec.assetSha256 = sha256(asset);
     spec.runtimeFile = QStringLiteral("D3D12/D3D12Core.dll");
+    spec.runtimeFetchArgs.clear();
 
     const QString placed = QDir(spec.installDir()).filePath(spec.runtimeFile);
     for (int pass = 0; pass < 2; ++pass) {

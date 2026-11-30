@@ -286,8 +286,9 @@ std::optional<RunnerSpec> victoryLocal(const QString& name, const QString& dir, 
     // 6.5 and refuses the translated pipelines. Declaring it warns on the card and makes
     // installs, rebuilds and moves carry a placed copy forward.
     spec.runtimeFile = QStringLiteral("D3D12/D3D12Core.dll");
-    spec.runtimeHint = QStringLiteral("Put Microsoft's D3D12Core.dll (Agility SDK 1.620.2, from nuget.org) in the D3D12 folder named above, "
-                                      "as its README's troubleshooting table says.");
+    spec.runtimeFetchArgs = {QStringLiteral("get-d3d12")};
+    spec.runtimeHint = QStringLiteral("Run victory.exe get-d3d12 in the D3D12 folder named above, or put Microsoft's D3D12Core.dll there. "
+                                      "The fork's getter fetches the Agility SDK version it was tested with.");
     spec.toolchains = {QStringLiteral("msvc"), QStringLiteral("rust")};
     if (source.value(QStringLiteral("needsTables")).toBool()) {
         spec.fetches = {{QStringLiteral("https://raw.githubusercontent.com/Marvisak/VIctory/2849477415a46f5a079c85cf3e64a3dff32f713c/crates/victory-formats/src/bcpack-tables.bin"),

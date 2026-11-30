@@ -201,12 +201,20 @@ QProcessEnvironment RunnerSpec::processEnvironment(const QList<QPair<QString, QS
             all += o.environment;
     }
     all += settingEnvironment(overrides);
+    bool victory = executable.startsWith(QLatin1String("victory"), Qt::CaseInsensitive)
+                   || this->name.contains(QStringLiteral("VIctory"), Qt::CaseInsensitive);
     for (const auto& [name, value] : all) {
         const QString v = expand(value, values);
         env.insert(name, v);
         if (prepareDirectories && !v.isEmpty() && name.endsWith(QLatin1String("_DIR")))
             QDir().mkpath(v);
+        victory = victory || name.startsWith(QLatin1String("VICTORY_"));
     }
+    // The launcher's Warm-up page owns cache building and its progress. Do not let VIctory's
+    // first-start frame-generation preload hide the same work inside Play, even if the user's
+    // inherited environment or a future runner setting asks for it.
+    if (victory)
+        env.insert(QStringLiteral("VICTORY_WARMUP_RESTART"), QStringLiteral("0"));
     return env;
 }
 
@@ -533,6 +541,13 @@ QList<RunnerSpec> build()
     nv.note = QStringLiteral("Starts in Series S mode. DLSS needs NVIDIA's files, which this release does not include. "
                              "The runner can fetch optional graphics components itself, including the Direct3D 12 runtime on Windows 10.");
     nv.windowsOnly = true;
+    // The prebuilt executable asks Windows for the Agility SDK from D3D12 beside it. Provision that
+    // folder during install/update as well as at Play, so a warm-up never starts on Windows 10's
+    // shader-model-6.5 inbox runtime.
+    nv.runtimeFile = QStringLiteral("D3D12/D3D12Core.dll");
+    nv.runtimeFetchArgs = {QStringLiteral("get-d3d12")};
+    nv.runtimeHint = QStringLiteral("Run victory.exe get-d3d12 in the D3D12 folder named above, or put Microsoft's D3D12Core.dll there. "
+                                    "The fork's getter fetches the Agility SDK version it was tested with (1.614.1).");
     nv.install = RunnerSpec::Install::ReleaseAsset;
     nv.releaseTag = QStringLiteral("v2026.11.29.05");
     nv.assetName = QStringLiteral("victory.exe");

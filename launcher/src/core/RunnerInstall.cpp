@@ -78,7 +78,7 @@ RunnerInstall::RunnerInstall(const RunnerSpec& spec, QObject* parent)
                                 runProcess(unpackCommand(archive, staging), m_dir, {});
                             }};
         }
-        m_steps << Step{QStringLiteral("Finishing"), [this, staging] { finishInstall(staging); }};
+        m_steps << Step{QStringLiteral("Finishing"), [this, staging] { finishWithRuntime(staging); }};
     } else {
         for (const QString& tool : spec.toolchains) {
             if (tool == QLatin1String("git"))
@@ -176,24 +176,7 @@ RunnerInstall::RunnerInstall(const RunnerSpec& spec, QObject* parent)
                                     return;
                                 }
                             }
-                            // A local source build needs the Agility runtime on Windows 10: fetch it
-                            // with the fork's own getter before the copy goes live, so Play and warm-up
-                            // do not start into a host that refuses the translated shaders. A copy the
-                            // user placed is kept as is; without network the install still lands and
-                            // the card says how to place the files by hand.
-                            if (m_spec.isLocal() && !m_spec.runtimeFile.isEmpty()
-                                && !QFileInfo::exists(QDir(staging).filePath(m_spec.runtimeFile))
-                                && !QFileInfo::exists(QDir(m_spec.installDir()).filePath(m_spec.runtimeFile))) {
-                                log(QStringLiteral("Fetching the Direct3D 12 runtime the build needs on Windows 10."));
-                                runProcess({QDir(staging).filePath(m_spec.executable), QStringLiteral("get-d3d12")}, staging, {},
-                                           [this, staging](bool ok) {
-                                               if (!ok)
-                                                   log(QStringLiteral("The Direct3D 12 runtime could not be fetched; place it by hand as the card says."));
-                                               finishInstall(staging);
-                                           });
-                                return;
-                            }
-                            finishInstall(staging);
+                            finishWithRuntime(staging);
                         }};
     }
 }
@@ -675,6 +658,36 @@ bool RunnerInstall::copyPlacedRuntime(const RunnerSpec& spec, const QString& old
         return false;
     }
     return true;
+}
+
+void RunnerInstall::finishWithRuntime(const QString& stagingDir)
+{
+    const QString runtime = QDir(stagingDir).filePath(m_spec.runtimeFile);
+    if (!Runners::onWindows10() || m_spec.runtimeFile.isEmpty() || m_spec.runtimeFetchArgs.isEmpty()
+        || QFileInfo::exists(runtime) || QFileInfo::exists(QDir(m_spec.installDir()).filePath(m_spec.runtimeFile))) {
+        finishInstall(stagingDir);
+        return;
+    }
+    QString root = stagingDir;
+    QString executable = m_spec.executable;
+    if (!QFileInfo::exists(QDir(root).filePath(executable))) {
+        // A release archive may wrap the program in one top-level folder, as finishInstall allows.
+        const QStringList subdirs = QDir(stagingDir).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+        if (subdirs.size() != 1 || !QFileInfo::exists(QDir(stagingDir).filePath(subdirs.first() + QLatin1Char('/') + executable))) {
+            finishInstall(stagingDir); // finishInstall reports a malformed release with the usual message
+            return;
+        }
+        root = QDir(stagingDir).filePath(subdirs.first());
+        executable = subdirs.first() + QLatin1Char('/') + executable;
+    }
+    log(QStringLiteral("Fetching the Direct3D 12 runtime the runner needs on Windows 10."));
+    QStringList command{QDir(root).filePath(executable)};
+    command += m_spec.runtimeFetchArgs;
+    runProcess(command, root, {}, [this, stagingDir](bool ok) {
+        if (!ok)
+            log(QStringLiteral("The Direct3D 12 runtime could not be fetched; place it by hand as the card says."));
+        finishInstall(stagingDir);
+    });
 }
 
 void RunnerInstall::finishInstall(const QString& stagingDir)
