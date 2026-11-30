@@ -40,6 +40,7 @@ private:
     Button* m_stopGame;
     ProgressBlock* m_block;
     Button* m_play;
+    Button* m_playMenu; // the chevron beside Play: Play again, or rebuild the whole pre-cache
     Button* m_warm;   // idle: "Warm up <game>" (primary)
     Button* m_resume; // cancelled: "Resume warm-up"; failed: "Retry"; stopped: "Run full pass"
     Button* m_log;

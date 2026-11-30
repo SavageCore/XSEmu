@@ -131,6 +131,10 @@ struct RunnerSpec {
         QString label;       // what the step does, for the Warm-up page ("Building pipelines")
         QStringList needs;   // files (tokens allowed) that must exist and be non-empty; else this step and the rest are skipped
         QString nothingNote; // why there is nothing to do when the check finds nothing or needs are missing
+        // A full ("rebuild") pass runs these instead of args when set; empty means args.
+        // For a used-list warm-up this is the whole set again, not just what earlier runs drew.
+        QStringList rebuildArgs;
+        QStringList argsFor(bool full) const { return full && !rebuildArgs.isEmpty() ? rebuildArgs : args; }
     };
     QList<PrecacheStep> precache; // third-party steps; Core uses its built-in warm-up protocol
     QString precacheMethod;

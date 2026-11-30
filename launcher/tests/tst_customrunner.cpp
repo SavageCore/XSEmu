@@ -136,6 +136,35 @@ QJsonObject entry(const QString& path, const QString& mode = QStringLiteral("100
     return {{QStringLiteral("path"), path}, {QStringLiteral("mode"), mode}};
 }
 
+// A valid local Victory checkout for build tests: the layout check passes, its CLI declares
+// Play/warm, and its tables file is present so importing and building it needs no network.
+bool writeVictoryFolder(const QString& folder)
+{
+    if (!QDir().mkpath(folder + QStringLiteral("/.git")))
+        return false;
+    {
+        QFile config(folder + QStringLiteral("/.git/config"));
+        if (!config.open(QIODevice::WriteOnly | QIODevice::Text)
+            || config.write("[remote \"origin\"]\n\turl = https://github.com/SavageCore/VIctory-NVIDIA.git\n") <= 0)
+            return false;
+    }
+    if (!QDir().mkpath(folder + QStringLiteral("/apps/victory/src")))
+        return false;
+    if (!QDir().mkpath(folder + QStringLiteral("/crates/victory-formats/src")))
+        return false;
+    const auto writeFile = [&](const QString& rel, const QByteArray& text) {
+        QFile f(folder + QLatin1Char('/') + rel);
+        return f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write(text) == text.size();
+    };
+    return writeFile(QStringLiteral("Cargo.toml"), "[workspace]\n")
+        && writeFile(QStringLiteral("Cargo.lock"), "# lock\n")
+        && writeFile(QStringLiteral("apps/victory/Cargo.toml"), "[package]\nname = \"victory\"\n")
+        && writeFile(QStringLiteral("apps/victory/src/main.rs"),
+                     "fn main() {\n    enum Cli {\n        Play { game: String },\n        Warm { paths: Vec<String> },\n    }\n}\n")
+        && writeFile(QStringLiteral("crates/victory-formats/Cargo.toml"), "[package]\nname = \"victory-formats\"\n")
+        && writeFile(QStringLiteral("crates/victory-formats/src/bcpack-tables.bin"), QByteArray());
+}
+
 }
 
 class TestCustomRunner : public QObject {
@@ -160,6 +189,8 @@ private slots:
     void localRunnerNamingAndDescription();
     void localRunnerDescriptionIsEditableAndSurvivesRestart();
     void rebuildInstalledCustomRunnerInPlace();
+    void rebuildWarmStepUsesFullArguments();
+    void rebuildPrecacheRunsEveryStep();
 };
 
 void TestCustomRunner::onlyAcceptsGitHubRepositoryUrls()
@@ -997,6 +1028,112 @@ void TestCustomRunner::rebuildInstalledCustomRunnerInPlace()
     QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 20000);
     QVERIFY2(finished.at(1).at(1).toBool(), qPrintable(finished.at(1).at(2).toString()));
     QVERIFY(s.runners.isRunnable(id));
+}
+
+void TestCustomRunner::rebuildWarmStepUsesFullArguments()
+{
+    // A Play-based local runner pre-caches with `warm --used`; rebuilding it warms every
+    // known pipeline again instead, including ones earlier runs already made.
+    QJsonObject data{{QStringLiteral("needsTables"), false},
+                     {QStringLiteral("precache"), QStringLiteral("warm")},
+                     {QStringLiteral("play"), true}};
+    const auto spec = CustomRunner::victoryLocal(QStringLiteral("VIctory-NVIDIA"), QStringLiteral("C:/fake"), data);
+    QVERIFY(spec);
+    QCOMPARE(spec->precache.size(), 2);
+    QCOMPARE(spec->precache.at(0).argsFor(false),
+             (QStringList{QStringLiteral("shaders"), QStringLiteral("--jobs"), QStringLiteral("{jobs}"), QStringLiteral("{gameDir}")}));
+    QVERIFY(spec->precache.at(0).rebuildArgs.isEmpty());
+    const QStringList full{QStringLiteral("warm"), QStringLiteral("--again"), QStringLiteral("--jobs"), QStringLiteral("{jobs}")};
+    QCOMPARE(spec->precache.at(1).rebuildArgs, full);
+    QCOMPARE(spec->precache.at(1).argsFor(true), full);
+    QCOMPARE(spec->precache.at(1).argsFor(false),
+             (QStringList{QStringLiteral("warm"), QStringLiteral("--used"), QStringLiteral("--jobs"), QStringLiteral("{jobs}")}));
+}
+
+void TestCustomRunner::rebuildPrecacheRunsEveryStep()
+{
+#ifndef Q_OS_WIN
+    QSKIP("Adding custom runners requires Windows.");
+#endif
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QByteArray oldPath = qgetenv("PATH");
+    const auto restore = qScopeGuard([&] { qputenv("PATH", oldPath); });
+    QStandardPaths::setTestModeEnabled(true);
+    qputenv("XSEMU_LAUNCHER_DATA", dir.filePath(QStringLiteral("launcher")).toUtf8());
+    qputenv("XSEMU_RUNNERS_DIR", dir.filePath(QStringLiteral("runners")).toUtf8());
+    qputenv("XCL_DATA_ROOT", dir.filePath(QStringLiteral("core")).toUtf8());
+    qputenv("XCL_DXIL_CACHE", dir.filePath(QStringLiteral("cache")).toUtf8());
+    qputenv("PATH", dir.path().toUtf8() + QDir::listSeparator().toLatin1() + oldPath);
+    Theme::instance().install(*qApp);
+    const QString extension = QFileInfo(QStringLiteral(XSEMU_FAKE_CUSTOM_TOOLS)).suffix();
+    for (const QString& tool : {QStringLiteral("git"), QStringLiteral("cargo")}) {
+        const QString path = dir.filePath(extension.isEmpty() ? tool : tool + QLatin1Char('.') + extension);
+        QVERIFY(QFile::copy(QStringLiteral(XSEMU_FAKE_CUSTOM_TOOLS), path));
+        QVERIFY(QFile::setPermissions(path, QFile::permissions(path) | QFile::ExeOwner));
+    }
+    const QString folder = dir.filePath(QStringLiteral("VIctory-NVIDIA"));
+    QVERIFY(writeVictoryFolder(folder));
+    QJsonObject data{{QStringLiteral("needsTables"), false},
+                     {QStringLiteral("precache"), QStringLiteral("warm")},
+                     {QStringLiteral("play"), true},
+                     {QStringLiteral("summary"), QStringLiteral("My port branch")}};
+    const auto made = CustomRunner::victoryLocal(QStringLiteral("VIctory-NVIDIA"), folder, data);
+    QVERIFY(made);
+    const QString id = made->id;
+    Services s;
+    s.settings.setArtLookups(false);
+    QVERIFY(DevFixtures::materialize(QStringLiteral(XSEMU_FIXTURES_DIR "/games"), dir.filePath(QStringLiteral("games"))));
+    s.settings.setGameFolders({dir.filePath(QStringLiteral("games"))});
+    s.library.rescanNow();
+    QVERIFY(!s.library.games().isEmpty());
+    const Game game = s.library.games().first();
+    s.settings.setDefaultRunner(id);
+    QSignalSpy installed(&s.runners, &RunnerManager::installFinished);
+    QString error;
+    QVERIFY2(s.runners.buildCustomLocal(QStringLiteral("VIctory-NVIDIA"), folder, data, &error), qPrintable(error));
+    QTRY_COMPARE_WITH_TIMEOUT(installed.count(), 1, 20000);
+    QVERIFY2(installed.first().at(1).toBool(), qPrintable(installed.first().at(2).toString()));
+    QVERIFY(s.runners.isRunnable(id));
+    // Installing fetched the Direct3D runtime the build needs: the log names the fetch,
+    // and the file sits beside the installed program.
+    {
+        QFile log(s.runners.installLogPath(id));
+        QVERIFY(log.open(QIODevice::ReadOnly));
+        QVERIFY(QString::fromUtf8(log.readAll()).contains(QStringLiteral("Fetching the Direct3D 12 runtime")));
+    }
+    const QString runtimeRel = s.runners.spec(id)->runtimeFile;
+    QVERIFY(!runtimeRel.isEmpty());
+    QVERIFY(QFileInfo::exists(QDir(s.runners.spec(id)->installDir()).filePath(runtimeRel)));
+    // An incremental pass finds nothing waiting and records no work.
+    {
+        QVERIFY2(s.warmup.start(false, game, &error), qPrintable(error));
+        QTRY_COMPARE_WITH_TIMEOUT(s.settings.recentWarmups().size(), 1, 20000);
+        QVERIFY(s.settings.recentWarmups().last().result == WarmupRun::Result::NothingToBuild);
+        QFile log(WarmupController::logPath());
+        QVERIFY(log.open(QIODevice::ReadOnly));
+        QVERIFY(!QString::fromUtf8(log.readAll()).contains(QStringLiteral("10 pipelines known")));
+    }
+    // A rebuild runs every step, including the warm one, and finishes what it built.
+    {
+        QVERIFY2(s.warmup.start(true, game, &error), qPrintable(error));
+        QTRY_COMPARE_WITH_TIMEOUT(s.settings.recentWarmups().size(), 2, 20000);
+        const WarmupRun run = s.settings.recentWarmups().first();
+        QVERIFY2(run.result == WarmupRun::Result::Finished, qPrintable(run.message));
+        QVERIFY(run.full);
+        QCOMPARE(run.done, 10);
+        QCOMPARE(run.total, 10);
+        QFile log(WarmupController::logPath());
+        QVERIFY(log.open(QIODevice::ReadOnly));
+        QVERIFY(QString::fromUtf8(log.readAll()).contains(QStringLiteral("10 pipelines known")));
+
+        WarmupPage page(s);
+        page.resize(1280, 800);
+        page.show();
+        auto* playMenu = page.findChild<Button*>(QStringLiteral("playMenu"));
+        QVERIFY(playMenu);
+        QTRY_VERIFY(playMenu->isVisibleTo(&page));
+    }
 }
 
 QTEST_MAIN(TestCustomRunner)

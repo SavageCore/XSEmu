@@ -188,6 +188,8 @@ static void applyVictoryCli(RunnerSpec& spec, const QString& contract, bool play
                               QStringLiteral("victory-shaders"), false, RunnerSpec::PrecacheCancel::Kill, QStringLiteral("Translating shaders")},
                              {{QStringLiteral("warm"), QStringLiteral("--used"), QStringLiteral("--jobs"), QStringLiteral("{jobs}")},
                               QStringLiteral("victory-warm"), false, RunnerSpec::PrecacheCancel::Kill, QStringLiteral("Building pipelines")}};
+            // A rebuild warms every known pipeline again, not just the ones earlier runs drew.
+            spec.precache.back().rebuildArgs = {QStringLiteral("warm"), QStringLiteral("--again"), QStringLiteral("--jobs"), QStringLiteral("{jobs}")};
             spec.precacheMethod = QStringLiteral("victory.exe shaders + warm --used");
             spec.precacheNote = QStringLiteral("Translates the game's shaders, then builds the pipelines earlier runs used. Run the game once first so warm --used has a used-pipeline list.");
             return;

@@ -1,6 +1,7 @@
 #include "WarmupPage.h"
 
 #include "PageScaffold.h"
+#include "RunnerUi.h"
 #include "RunsWithPicker.h"
 #include "app/Services.h"
 #include "core/Format.h"
@@ -23,6 +24,7 @@
 #include <QDesktopServices>
 #include <QElapsedTimer>
 #include <QFileInfo>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QTimer>
 #include <QGridLayout>
@@ -319,6 +321,7 @@ WarmupPage::WarmupPage(Services& services, QWidget* parent)
     , m_stopGame(new Button(QStringLiteral("Stop game"), Button::Variant::DangerSecondary, Button::Size::Small, QStringLiteral("stop")))
     , m_block(new ProgressBlock)
     , m_play(new Button({}, Button::Variant::Primary, Button::Size::Small, QStringLiteral("play")))
+    , m_playMenu(new Button({}, Button::Variant::Secondary, Button::Size::Small, QStringLiteral("chevron-down")))
     , m_warm(new Button({}, Button::Variant::Primary, Button::Size::Small, QStringLiteral("bolt")))
     , m_resume(new Button({}, Button::Variant::Secondary, Button::Size::Small, QStringLiteral("bolt")))
     , m_log(new Button(QStringLiteral("Open log"), Button::Variant::Secondary, Button::Size::Small, QStringLiteral("file")))
@@ -351,9 +354,12 @@ WarmupPage::WarmupPage(Services& services, QWidget* parent)
     bh->addWidget(m_stopGame, 0, Qt::AlignVCenter);
     page.content->addWidget(m_banner);
 
+    m_playMenu->setObjectName(QStringLiteral("playMenu"));
+    m_playMenu->setToolTip(QStringLiteral("More actions for this game"));
     m_block->setActionText({});
-    for (Button* b : {m_warm, m_play, m_resume, m_log, m_dismiss, m_cancel})
+    for (Button* b : {m_warm, m_play, m_playMenu, m_resume, m_log, m_dismiss, m_cancel})
         m_block->addHeaderWidget(b);
+    m_playMenu->hide();
     m_block->addNoteWidget(m_showLog);
     page.content->addWidget(m_block);
 
@@ -373,6 +379,32 @@ WarmupPage::WarmupPage(Services& services, QWidget* parent)
     connect(m_play, &Button::clicked, this, [this] {
         if (auto* w = qobject_cast<MainWindow*>(window()))
             w->play(m_s.warmup.game());
+    });
+    connect(m_playMenu, &Button::clicked, this, [this] {
+        // The game this hero block is about: the same one Play would start.
+        const Game game = m_s.warmup.game();
+        if (!game.isValid())
+            return;
+        QMenu menu(this);
+        QAction* play = menu.addAction(m_play->text().isEmpty() ? QStringLiteral("Play") : m_play->text());
+        QAction* rebuild = menu.addAction(QStringLiteral("Rebuild pre-cache"));
+        rebuild->setToolTip(QStringLiteral("Pre-cache every pipeline again from scratch, including ones already built."));
+        // The same gate as starting one: no rebuild while there is nothing to build with or on.
+        const QString why = m_s.warmup.checkStart(game);
+        rebuild->setEnabled(why.isEmpty());
+        if (!why.isEmpty())
+            rebuild->setToolTip(why);
+        QAction* chosen = menu.exec(m_playMenu->mapToGlobal(QPoint(0, m_playMenu->height() + 4)));
+        if (!chosen)
+            return;
+        if (chosen == rebuild) {
+            m_startError.clear();
+            if (!m_s.warmup.start(true, game, &m_startError))
+                refresh();
+            return;
+        }
+        if (auto* w = qobject_cast<MainWindow*>(window()))
+            w->play(game);
     });
     for (Button* b : {m_log, m_showLog})
         connect(b, &Button::clicked, this, [] { QDesktopServices::openUrl(QUrl::fromLocalFile(WarmupController::logPath())); });
@@ -491,7 +523,7 @@ void WarmupPage::refresh()
     if (!runner && !active && !m_s.settings.xsemuWarmup()) {
         m_start->hide();
         m_banner->hide();
-        for (Button* b : {m_warm, m_play, m_resume, m_log, m_showLog, m_dismiss, m_cancel})
+        for (Button* b : {m_warm, m_play, m_playMenu, m_resume, m_log, m_showLog, m_dismiss, m_cancel})
             b->hide();
         m_block->setVisible(true);
         m_block->setState(ProgressBlock::State::Idle);
@@ -530,7 +562,7 @@ void WarmupPage::refresh()
         m_bannerText->setText(blocker);
     }
 
-    for (Button* b : {m_warm, m_play, m_resume, m_log, m_showLog, m_dismiss, m_cancel})
+    for (Button* b : {m_warm, m_play, m_playMenu, m_resume, m_log, m_showLog, m_dismiss, m_cancel})
         b->hide();
     m_block->setNote({});
     m_block->setCount({});
@@ -637,6 +669,7 @@ void WarmupPage::refresh()
                 m_play->setVariant(Button::Variant::Secondary);
                 m_play->setText(runGame.title().size() > 24 ? QStringLiteral("Play") : QStringLiteral("Play %1").arg(runGame.title()));
                 m_play->show();
+                m_playMenu->show();
             }
             // the log as a note-row link, so the header keeps room for Continue and Play
             if (QFileInfo::exists(WarmupController::logPath()))
@@ -677,6 +710,7 @@ void WarmupPage::refresh()
                 m_play->setVariant(Button::Variant::Primary);
                 m_play->setText(runGame.title().size() > 24 ? QStringLiteral("Play") : QStringLiteral("Play %1").arg(runGame.title()));
                 m_play->show();
+                m_playMenu->show();
             }
             if (run.failed > 0)
                 m_log->show();
@@ -889,6 +923,7 @@ void WarmupPage::refreshRunner(const RunnerSpec& spec, const Game& picked, bool 
                 const QString name = m_s.warmup.game().title();
                 m_play->setText(name.size() > 24 ? QStringLiteral("Play") : QStringLiteral("Play %1").arg(name));
                 m_play->show();
+                m_playMenu->show();
             }
             m_dismiss->show();
             return;
@@ -957,8 +992,9 @@ void WarmupPage::refreshRuns()
     m_runs->setVisible(!runs.isEmpty() || active);
     m_noRuns->setVisible(runs.isEmpty() && !active);
     const auto runnerName = [this](const QString& id) {
+        // Custom runners can share a name and a description; the source tells them apart.
         const RunnerSpec* spec = m_s.runners.spec(id.isEmpty() ? QString::fromLatin1(Runners::defaultRunnerId()) : id);
-        return spec ? spec->name : QString();
+        return spec ? RunnerUi::displayName(*spec, m_s.runners.specs()) : QString();
     };
     QList<RunsTable::Row> rows;
     if (active) {
