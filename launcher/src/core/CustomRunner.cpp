@@ -290,15 +290,16 @@ std::optional<RunnerSpec> victoryLocal(const QString& name, const QString& dir, 
     spec.runtimeHint = QStringLiteral("Run victory.exe get-d3d12 in the D3D12 folder named above, or put Microsoft's D3D12Core.dll there. "
                                       "The fork's getter fetches the Agility SDK version it was tested with.");
     spec.toolchains = {QStringLiteral("msvc"), QStringLiteral("rust")};
+    const LocalBuild build = readLocalBuild(dir);
     if (source.value(QStringLiteral("needsTables")).toBool()) {
         spec.fetches = {{QStringLiteral("https://raw.githubusercontent.com/Marvisak/VIctory/2849477415a46f5a079c85cf3e64a3dff32f713c/crates/victory-formats/src/bcpack-tables.bin"),
                          QStringLiteral("1f1d4760419202bb5672f0c428ce51e456b5d08fbaec8f371d043fd94e01c36b"), QStringLiteral("crates/victory-formats/src/bcpack-tables.bin")}};
     }
     spec.buildSteps = {{QStringLiteral("cargo"), QStringLiteral("build"), QStringLiteral("--locked"), QStringLiteral("--release"), QStringLiteral("--target"),
                         QStringLiteral("x86_64-pc-windows-msvc"), QStringLiteral("--target-dir"), QStringLiteral("{targetDir}"),
-                        QStringLiteral("-p"), QStringLiteral("victory"), QStringLiteral("--bin"), QStringLiteral("victory")}};
-    spec.executable = QStringLiteral("victory.exe");
-    spec.artifacts = {{QStringLiteral("x86_64-pc-windows-msvc/release/victory.exe"), spec.executable}};
+                        QStringLiteral("-p"), build.package, QStringLiteral("--bin"), build.binary}};
+    spec.executable = build.binary + QStringLiteral(".exe");
+    spec.artifacts = {{QStringLiteral("x86_64-pc-windows-msvc/release/") + spec.executable, spec.executable}};
     spec.cacheDir = QStringLiteral("{runnerDir}/cache");
     spec.environment = {{QStringLiteral("VICTORY_CONFIG"), QStringLiteral("{runnerDir}/data/victory.toml")},
                         {QStringLiteral("VICTORY_CACHE_DIR"), spec.cacheDir},
@@ -311,6 +312,34 @@ std::optional<RunnerSpec> victoryLocal(const QString& name, const QString& dir, 
     applyVictoryCli(spec, contract, source.value(QStringLiteral("play")).toBool(false));
     spec.clearEnvironment = {QStringLiteral("VICTORY_KEYS")};
     return spec;
+}
+
+LocalBuild readLocalBuild(const QString& dir)
+{
+    LocalBuild build{QStringLiteral("victory"), QStringLiteral("victory")};
+    QFile manifest(QDir(dir).filePath(QStringLiteral("apps/victory/Cargo.toml")));
+    if (!manifest.open(QIODevice::ReadOnly))
+        return build;
+    QString section;
+    for (const QByteArray& raw : manifest.readAll().split('\n')) {
+        const QString line = QString::fromUtf8(raw).trimmed();
+        if (line.startsWith(QLatin1Char('[')) && line.endsWith(QLatin1Char(']'))) {
+            section = line;
+            continue;
+        }
+        const int eq = line.indexOf(QLatin1Char('='));
+        if (eq < 0 || !line.left(eq).trimmed().startsWith(QLatin1String("name")))
+            continue;
+        const QString value = line.mid(eq + 1).trimmed();
+        if (value.isEmpty())
+            continue;
+        const QString name = value.startsWith(QLatin1Char('"')) && value.endsWith(QLatin1Char('"')) ? value.mid(1, value.size() - 2) : value;
+        if (section.isEmpty())
+            build.package = name;
+        else if (section == QLatin1String("[[bin]]"))
+            build.binary = name;
+    }
+    return build;
 }
 
 std::optional<LocalContract> readLocalContract(const QString& dir)

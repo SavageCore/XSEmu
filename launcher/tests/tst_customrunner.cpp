@@ -176,6 +176,7 @@ private slots:
     void onlyAcceptsGitHubRepositoryUrls();
     void detectsCompatibleLayoutAndOptionalTables();
     void readsTheForksPrecacheCommand();
+    void localRunnerUsesTheBinaryItsCargoDeclares();
     void pinSurvivesRestartWithoutChangingRecommendations();
     void remoteRunnerRecoversContractFromPinnedCheckout();
     void launchCommandUsesSelectedConsole();
@@ -259,6 +260,27 @@ void TestCustomRunner::readsTheForksPrecacheCommand()
     QCOMPARE(CustomRunner::precacheContract(translate), QStringLiteral("translate"));
     QCOMPARE(CustomRunner::precacheContract(QByteArray("fn main() { Run { } }")), QString());
     QCOMPARE(CustomRunner::precacheContract({}), QString());
+}
+
+void TestCustomRunner::localRunnerUsesTheBinaryItsCargoDeclares()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QVERIFY(writeVictoryFolder(dir.path()));
+    QFile manifest(QDir(dir.path()).filePath(QStringLiteral("apps/victory/Cargo.toml")));
+    QVERIFY(manifest.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    const QByteArray toml = "[package]\nname = \"victory\"\n\n[[bin]]\nname = \"whiplash-nvidia\"\npath = \"src/main.rs\"\n";
+    QCOMPARE(manifest.write(toml), toml.size());
+    manifest.close();
+    QJsonObject data{{QStringLiteral("needsTables"), false}, {QStringLiteral("precache"), QStringLiteral("warm")}, {QStringLiteral("play"), true}};
+    const auto spec = CustomRunner::victoryLocal(QStringLiteral("Whiplash (NVIDIA)"), dir.path(), data);
+    QVERIFY(spec);
+    QCOMPARE(spec->executable, QStringLiteral("whiplash-nvidia.exe"));
+    QCOMPARE(spec->artifacts, (QList<QPair<QString, QString>>{{QStringLiteral("x86_64-pc-windows-msvc/release/whiplash-nvidia.exe"),
+                                                               QStringLiteral("whiplash-nvidia.exe")}}));
+    const QStringList& step = spec->buildSteps.first();
+    QCOMPARE(step.value(step.indexOf(QStringLiteral("-p")) + 1), QStringLiteral("victory"));
+    QCOMPARE(step.value(step.indexOf(QStringLiteral("--bin")) + 1), QStringLiteral("whiplash-nvidia"));
 }
 
 void TestCustomRunner::pinSurvivesRestartWithoutChangingRecommendations()

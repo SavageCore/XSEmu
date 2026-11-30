@@ -32,6 +32,13 @@ struct LocalContract {
     bool play = false;
     QString precache; // "warm", "translate", or empty when the source defines neither
 };
+// The Cargo package and binary a local fork actually builds; forks such as Whiplash keep the
+// victory package but rename its [[bin]], so a hardcoded --bin victory cannot compile them.
+struct LocalBuild {
+    QString package;
+    QString binary;
+};
+LocalBuild readLocalBuild(const QString& dir);
 std::optional<LocalContract> readLocalContract(const QString& dir);
 // source with its play/precache refreshed from the folder being built and its needsTables
 // rechecked against the files there now, so a rebuild fetches the tables only when they are
