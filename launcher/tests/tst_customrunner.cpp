@@ -1105,6 +1105,17 @@ void TestCustomRunner::rebuildPrecacheRunsEveryStep()
     const QString runtimeRel = s.runners.spec(id)->runtimeFile;
     QVERIFY(!runtimeRel.isEmpty());
     QVERIFY(QFileInfo::exists(QDir(s.runners.spec(id)->installDir()).filePath(runtimeRel)));
+    // The idle runner card offers Play and the rebuild menu before any pre-cache is started.
+    {
+        WarmupPage page(s);
+        page.resize(1280, 800);
+        page.show();
+        auto* play = page.findChild<Button*>(QStringLiteral("play"));
+        auto* playMenu = page.findChild<Button*>(QStringLiteral("playMenu"));
+        QVERIFY(play && playMenu);
+        QTRY_VERIFY(play->isVisibleTo(&page));
+        QTRY_VERIFY(playMenu->isVisibleTo(&page));
+    }
     // An incremental pass finds nothing waiting and records no work.
     {
         QVERIFY2(s.warmup.start(false, game, &error), qPrintable(error));
@@ -1130,8 +1141,10 @@ void TestCustomRunner::rebuildPrecacheRunsEveryStep()
         WarmupPage page(s);
         page.resize(1280, 800);
         page.show();
+        auto* play = page.findChild<Button*>(QStringLiteral("play"));
         auto* playMenu = page.findChild<Button*>(QStringLiteral("playMenu"));
-        QVERIFY(playMenu);
+        QVERIFY(play && playMenu);
+        QTRY_VERIFY(play->isVisibleTo(&page));
         QTRY_VERIFY(playMenu->isVisibleTo(&page));
     }
 }

@@ -354,6 +354,7 @@ WarmupPage::WarmupPage(Services& services, QWidget* parent)
     bh->addWidget(m_stopGame, 0, Qt::AlignVCenter);
     page.content->addWidget(m_banner);
 
+    m_play->setObjectName(QStringLiteral("play"));
     m_playMenu->setObjectName(QStringLiteral("playMenu"));
     m_playMenu->setToolTip(QStringLiteral("More actions for this game"));
     m_block->setActionText({});
@@ -378,11 +379,11 @@ WarmupPage::WarmupPage(Services& services, QWidget* parent)
     connect(m_resume, &Button::clicked, this, [this] { start(m_continueFull); });
     connect(m_play, &Button::clicked, this, [this] {
         if (auto* w = qobject_cast<MainWindow*>(window()))
-            w->play(m_s.warmup.game());
+            w->play(m_s.library.game(m_game->currentData().toString()));
     });
     connect(m_playMenu, &Button::clicked, this, [this] {
         // The game this hero block is about: the same one Play would start.
-        const Game game = m_s.warmup.game();
+        const Game game = m_s.library.game(m_game->currentData().toString());
         if (!game.isValid())
             return;
         QMenu menu(this);
@@ -983,6 +984,12 @@ void WarmupPage::refreshRunner(const RunnerSpec& spec, const Game& picked, bool 
     m_warm->setEnabled(cannot.isEmpty());
     m_warm->setToolTip(cannot);
     m_warm->setVisible(spec.supportsPrecache());
+    if (picked.isValid() && spec.supportsPrecache() && m_s.gate.isFree()) {
+        m_play->setVariant(Button::Variant::Secondary);
+        m_play->setText(name.size() > 24 ? QStringLiteral("Play") : QStringLiteral("Play %1").arg(name));
+        m_play->show();
+        m_playMenu->show();
+    }
 }
 
 void WarmupPage::refreshRuns()
