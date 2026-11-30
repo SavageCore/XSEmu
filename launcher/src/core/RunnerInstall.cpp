@@ -176,6 +176,23 @@ RunnerInstall::RunnerInstall(const RunnerSpec& spec, QObject* parent)
                                     return;
                                 }
                             }
+                            // A local source build needs the Agility runtime on Windows 10: fetch it
+                            // with the fork's own getter before the copy goes live, so Play and warm-up
+                            // do not start into a host that refuses the translated shaders. A copy the
+                            // user placed is kept as is; without network the install still lands and
+                            // the card says how to place the files by hand.
+                            if (m_spec.isLocal() && !m_spec.runtimeFile.isEmpty()
+                                && !QFileInfo::exists(QDir(staging).filePath(m_spec.runtimeFile))
+                                && !QFileInfo::exists(QDir(m_spec.installDir()).filePath(m_spec.runtimeFile))) {
+                                log(QStringLiteral("Fetching the Direct3D 12 runtime the build needs on Windows 10."));
+                                runProcess({QDir(staging).filePath(m_spec.executable), QStringLiteral("get-d3d12")}, staging, {},
+                                           [this, staging](bool ok) {
+                                               if (!ok)
+                                                   log(QStringLiteral("The Direct3D 12 runtime could not be fetched; place it by hand as the card says."));
+                                               finishInstall(staging);
+                                           });
+                                return;
+                            }
                             finishInstall(staging);
                         }};
     }
