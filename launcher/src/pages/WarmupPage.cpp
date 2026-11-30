@@ -386,7 +386,7 @@ WarmupPage::WarmupPage(Services& services, QWidget* parent)
         if (!game.isValid())
             return;
         QMenu menu(this);
-        QAction* play = menu.addAction(m_play->text().isEmpty() ? QStringLiteral("Play") : m_play->text());
+        menu.addAction(m_play->text().isEmpty() ? QStringLiteral("Play") : m_play->text());
         QAction* rebuild = menu.addAction(QStringLiteral("Rebuild pre-cache"));
         rebuild->setToolTip(QStringLiteral("Pre-cache every pipeline again from scratch, including ones already built."));
         // The same gate as starting one: no rebuild while there is nothing to build with or on.
