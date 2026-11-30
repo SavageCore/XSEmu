@@ -1112,9 +1112,14 @@ void TestCustomRunner::rebuildPrecacheRunsEveryStep()
         page.show();
         auto* play = page.findChild<Button*>(QStringLiteral("play"));
         auto* playMenu = page.findChild<Button*>(QStringLiteral("playMenu"));
-        QVERIFY(play && playMenu);
+        auto* playSplit = page.findChild<QWidget*>(QStringLiteral("playSplit"));
+        QVERIFY(play && playMenu && playSplit);
+        QTRY_VERIFY(playSplit->isVisibleTo(&page));
         QTRY_VERIFY(play->isVisibleTo(&page));
         QTRY_VERIFY(playMenu->isVisibleTo(&page));
+        QTRY_COMPARE(play->geometry().right() + 1, playMenu->geometry().left());
+        for (const Button* button : page.findChildren<Button*>())
+            QVERIFY(!(button->isVisibleTo(&page) && button->text().startsWith(QStringLiteral("Pre-cache"))));
     }
     // An incremental pass finds nothing waiting and records no work.
     {
@@ -1143,9 +1148,14 @@ void TestCustomRunner::rebuildPrecacheRunsEveryStep()
         page.show();
         auto* play = page.findChild<Button*>(QStringLiteral("play"));
         auto* playMenu = page.findChild<Button*>(QStringLiteral("playMenu"));
-        QVERIFY(play && playMenu);
+        auto* playSplit = page.findChild<QWidget*>(QStringLiteral("playSplit"));
+        QVERIFY(play && playMenu && playSplit);
+        QTRY_VERIFY(playSplit->isVisibleTo(&page));
         QTRY_VERIFY(play->isVisibleTo(&page));
         QTRY_VERIFY(playMenu->isVisibleTo(&page));
+        QTRY_COMPARE(play->geometry().right() + 1, playMenu->geometry().left());
+        for (const Button* button : page.findChildren<Button*>())
+            QVERIFY(!(button->isVisibleTo(&page) && button->text().startsWith(QStringLiteral("Pre-cache"))));
     }
 }
 
