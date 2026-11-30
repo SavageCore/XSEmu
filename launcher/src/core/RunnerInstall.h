@@ -73,7 +73,8 @@ private:
     // download runs (e.g. tables the user placed into their own source folder) is kept as is:
     // the download is discarded instead of replacing it. Applies to the first attempt and to
     // resumed retries alike, since both land in the same completion handler.
-    void download(const QString& url, const QString& to, const QString& sha256, int attempt = 0, bool keepExisting = false);
+    void download(const QString& url, const QString& to, const QString& sha256, int attempt = 0, bool keepExisting = false,
+                  std::function<void(bool)> then = {});
     // then (when set) gets whether it exited 0 instead of the run going on or failing
     void runProcess(const QStringList& command, const QString& workDir, const QString& parser, std::function<void(bool)> then = {});
     void fetchFrom(const QString& src, int remote, QStringList refused);
@@ -83,6 +84,7 @@ private:
     void ensureMsvc();
     void ensureRust();
     void finishWithRuntime(const QString& stagingDir);
+    void fetchNugetRuntime(const QString& stagingDir);
     void finishInstall(const QString& appDir);
     void log(const QString& line);
 

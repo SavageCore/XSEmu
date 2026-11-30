@@ -89,8 +89,9 @@ struct RunnerSpec {
     QString runtimeFile;
     QString runtimeHint;
     // Run the staged executable with these arguments to fetch runtimeFile before publishing it.
-    // Empty when the fork has no getter and the file must be placed by hand.
+    // Empty when the fork has no getter; runtimeFetchFromNuget then uses the launcher's own fetch.
     QStringList runtimeFetchArgs;
+    bool runtimeFetchFromNuget = false;
 
     // Tokens in arguments and environment: {gameDir} {gameExe} {gameExeDir} {titleId} {console}
     // ("series-s"/"series-x") {consoleType} ("lockhart"/"anaconda", as xcl.toml names them)

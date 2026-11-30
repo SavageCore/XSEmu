@@ -6,6 +6,7 @@
 #include "ProcessTree.h"
 #include "ProgressParsers.h"
 
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -19,6 +20,12 @@
 #include <QTimer>
 
 namespace {
+
+// Microsoft's D3D12 Agility SDK 1.614.1, the copy VIctory-NVIDIA's own getter pins. Forks without a
+// getter still need it on Windows 10; the launcher checks both the package and the extracted DLL.
+constexpr const char* kD3d12Version = "1.614.1";
+constexpr const char* kD3d12PackageSha256 = "9880AA91602DD51DD6CF7911A2BCA7A2323513B15338573CDE014B3356EEAFF2";
+constexpr const char* kD3d12CoreSha256 = "8A23D826B25B4329522FF451CB52B7F2B34D7F2913CFEB878371CE8BD765FE2D";
 
 QString exe(const QString& name)
 {
@@ -293,7 +300,8 @@ void RunnerInstall::setStep(const QString& detail)
     emit progressChanged();
 }
 
-void RunnerInstall::download(const QString& url, const QString& to, const QString& sha256, int attempt, bool keepExisting)
+void RunnerInstall::download(const QString& url, const QString& to, const QString& sha256, int attempt, bool keepExisting,
+                             std::function<void(bool)> then)
 {
     QDir().mkpath(QFileInfo(to).absolutePath());
     m_file.setFileName(to + QStringLiteral(".part"));
@@ -332,7 +340,21 @@ void RunnerInstall::download(const QString& url, const QString& to, const QStrin
         m_progress.total = total > 0 ? total : -1;
         emit progressChanged();
     });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, to, sha256, url, attempt, keepExisting, store] {
+    const auto succeeded = [this, then] {
+        if (then)
+            then(true);
+        else
+            next();
+    };
+    const auto failed = [this, then](const QString& why) {
+        if (then) {
+            log(why);
+            then(false);
+        } else {
+            fail(why);
+        }
+    };
+    connect(reply, &QNetworkReply::finished, this, [this, reply, to, sha256, url, attempt, keepExisting, store, succeeded, failed, then] {
         m_reply.clear();
         reply->deleteLater();
         if (m_cancelled || m_done)
@@ -342,13 +364,13 @@ void RunnerInstall::download(const QString& url, const QString& to, const QStrin
             const QString why = reply->errorString();
             if (attempt + 1 < kDownloadAttempts) {
                 log(QStringLiteral("The download from %1 failed (%2); trying again").arg(url, why));
-                QTimer::singleShot(1000 * (attempt + 1), this, [this, url, to, sha256, attempt, keepExisting] {
+                QTimer::singleShot(1000 * (attempt + 1), this, [this, url, to, sha256, attempt, keepExisting, then] {
                     if (!m_cancelled && !m_done)
-                        download(url, to, sha256, attempt + 1, keepExisting);
+                        download(url, to, sha256, attempt + 1, keepExisting, then);
                 });
                 return;
             }
-            fail(QStringLiteral("The download from %1 failed: %2").arg(QUrl(url).host().isEmpty() ? url : QUrl(url).host(), why));
+            failed(QStringLiteral("The download from %1 failed: %2").arg(QUrl(url).host().isEmpty() ? url : QUrl(url).host(), why));
             return;
         }
         if (!store(reply->readAll(), true))
@@ -357,7 +379,7 @@ void RunnerInstall::download(const QString& url, const QString& to, const QStrin
         const QString got = QString::fromLatin1(m_hash.result().toHex());
         if (!sha256.isEmpty() && got != sha256.toLower()) {
             QFile::remove(m_file.fileName());
-            fail(QStringLiteral("The download did not match the pinned SHA-256 (expected %1, got %2), so it was deleted.").arg(sha256.left(12), got.left(12)));
+            failed(QStringLiteral("The download did not match the pinned SHA-256 (expected %1, got %2), so it was deleted.").arg(sha256.left(12), got.left(12)));
             return;
         }
         if (keepExisting) {
@@ -366,24 +388,24 @@ void RunnerInstall::download(const QString& url, const QString& to, const QStrin
             // removed. The part file lives next to the destination, hence on the same volume.
             if (QFile::link(m_file.fileName(), to)) {
                 QFile::remove(m_file.fileName());
-                next();
+                succeeded();
                 return;
             }
             if (QFileInfo::exists(to)) {
                 log(QStringLiteral("%1 appeared during the download; keeping it instead of the download.").arg(QDir::toNativeSeparators(to)));
                 QFile::remove(m_file.fileName());
-                next();
+                succeeded();
                 return;
             }
-            fail(QStringLiteral("Cannot move the download into place."));
+            failed(QStringLiteral("Cannot move the download into place."));
             return;
         }
         QFile::remove(to);
         if (!QFile::rename(m_file.fileName(), to)) {
-            fail(QStringLiteral("Cannot move the download into place."));
+            failed(QStringLiteral("Cannot move the download into place."));
             return;
         }
-        next();
+        succeeded();
     });
 }
 
@@ -660,12 +682,58 @@ bool RunnerInstall::copyPlacedRuntime(const RunnerSpec& spec, const QString& old
     return true;
 }
 
+void RunnerInstall::fetchNugetRuntime(const QString& stagingDir)
+{
+    const QString version = QString::fromLatin1(kD3d12Version);
+    const QString url = QStringLiteral("https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.d3d12/%1/microsoft.direct3d.d3d12.%1.nupkg").arg(version);
+    const QString archive = QDir(m_dir).filePath(QStringLiteral("download/d3d12.nupkg"));
+    const QString unpacked = QDir(m_dir).filePath(QStringLiteral("download/d3d12"));
+    log(QStringLiteral("Fetching Microsoft's Direct3D 12 runtime %1 from nuget.org.").arg(version));
+    download(url, archive, QString::fromLatin1(kD3d12PackageSha256), 0, false, [this, stagingDir, archive, unpacked](bool ok) {
+        const auto finish = [this, stagingDir] { finishInstall(stagingDir); };
+        if (!ok) {
+            log(QStringLiteral("The Direct3D 12 runtime could not be fetched; place D3D12Core.dll by hand as the card says."));
+            finish();
+            return;
+        }
+        QDir(unpacked).removeRecursively();
+        if (!QDir().mkpath(unpacked)) {
+            log(QStringLiteral("Could not unpack the Direct3D 12 runtime; place D3D12Core.dll by hand."));
+            finish();
+            return;
+        }
+        runProcess(unpackCommand(archive, unpacked), m_dir, {}, [this, stagingDir, unpacked, finish](bool unpackedOk) {
+            const QString dll = QDir(unpacked).filePath(QStringLiteral("build/native/bin/x64/D3D12Core.dll"));
+            QFile file(dll);
+            QCryptographicHash hash(QCryptographicHash::Sha256);
+            const bool good = unpackedOk && file.open(QIODevice::ReadOnly) && hash.addData(&file)
+                              && QString::fromLatin1(hash.result().toHex()).compare(QString::fromLatin1(kD3d12CoreSha256), Qt::CaseInsensitive) == 0;
+            if (!good) {
+                log(QStringLiteral("The Direct3D 12 runtime in the package did not match the pinned DLL; place D3D12Core.dll by hand."));
+                finish();
+                return;
+            }
+            const QString target = QDir(stagingDir).filePath(m_spec.runtimeFile);
+            if (!QDir().mkpath(QFileInfo(target).absolutePath()) || !QFile::copy(dll, target))
+                log(QStringLiteral("Could not place the Direct3D 12 runtime; put D3D12Core.dll beside the program by hand."));
+            finish();
+        });
+    });
+}
+
 void RunnerInstall::finishWithRuntime(const QString& stagingDir)
 {
     const QString runtime = QDir(stagingDir).filePath(m_spec.runtimeFile);
-    if (!Runners::onWindows10() || m_spec.runtimeFile.isEmpty() || m_spec.runtimeFetchArgs.isEmpty()
-        || QFileInfo::exists(runtime) || QFileInfo::exists(QDir(m_spec.installDir()).filePath(m_spec.runtimeFile))) {
+    if (!Runners::onWindows10() || m_spec.runtimeFile.isEmpty() || QFileInfo::exists(runtime)
+        || QFileInfo::exists(QDir(m_spec.installDir()).filePath(m_spec.runtimeFile))) {
         finishInstall(stagingDir);
+        return;
+    }
+    if (m_spec.runtimeFetchArgs.isEmpty()) {
+        if (m_spec.runtimeFetchFromNuget)
+            fetchNugetRuntime(stagingDir);
+        else
+            finishInstall(stagingDir);
         return;
     }
     QString root = stagingDir;

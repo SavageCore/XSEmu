@@ -30,6 +30,7 @@ QString launchCommand(const QByteArray& mainRs);
 // apps/victory/src/main.rs cannot be read; callers then keep the imported values.
 struct LocalContract {
     bool play = false;
+    bool getD3d12 = false; // the fork defines its own `get-d3d12` command
     QString precache; // "warm", "translate", or empty when the source defines neither
 };
 // The Cargo package and binary a local fork actually builds; forks such as Whiplash keep the

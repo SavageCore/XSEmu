@@ -1081,6 +1081,10 @@ QList<RunnerSpec> build()
                              "no prebuilt program is ever downloaded. It reports the game's licence as active and keeps the game offline by itself. "
                              "Its own launcher's firewall rules are not added: they need administrator approval, and the runtime already refuses every off-machine connection.");
     wa.windowsOnly = true;
+    wa.runtimeFile = QStringLiteral("D3D12/D3D12Core.dll");
+    wa.runtimeFetchFromNuget = true;
+    wa.runtimeHint = QStringLiteral("The launcher fetches Microsoft's D3D12 Agility SDK into the D3D12 folder named above on Windows 10. "
+                                    "If that fails, put Microsoft's D3D12Core.dll there by hand.");
     wa.install = RunnerSpec::Install::BuildFromSource;
     wa.releaseTag = QStringLiteral("2026.11.30");
     wa.assetName = QStringLiteral("whiplash-amd-source.zip");
@@ -1173,6 +1177,10 @@ QList<RunnerSpec> build()
                              "DLSS needs NVIDIA's Streamline files in the nvidia-sdk folder of this runner's folder, which it never downloads. "
                              "It reports the game's licence as active and keeps the game offline by itself, so its own launcher's firewall rules are not added.");
     wn.windowsOnly = true;
+    wn.runtimeFile = QStringLiteral("D3D12/D3D12Core.dll");
+    wn.runtimeFetchFromNuget = true;
+    wn.runtimeHint = QStringLiteral("The launcher fetches Microsoft's D3D12 Agility SDK into the D3D12 folder named above on Windows 10. "
+                                    "If that fails, put Microsoft's D3D12Core.dll there by hand.");
     wn.install = RunnerSpec::Install::BuildFromSource;
     wn.releaseTag = QStringLiteral("2026.11.30");
     wn.assetName = QStringLiteral("whiplash-nvidia-source.zip");

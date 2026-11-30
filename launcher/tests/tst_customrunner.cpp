@@ -162,7 +162,7 @@ bool writeVictoryFolder(const QString& folder)
         && writeFile(QStringLiteral("Cargo.lock"), "# lock\n")
         && writeFile(QStringLiteral("apps/victory/Cargo.toml"), "[package]\nname = \"victory\"\n")
         && writeFile(QStringLiteral("apps/victory/src/main.rs"),
-                     "fn main() {\n    enum Cli {\n        Play { game: String },\n        Warm { paths: Vec<String> },\n    }\n}\n")
+                     "fn main() {\n    enum Cli {\n        Play { game: String },\n        Warm { paths: Vec<String> },\n        GetD3d12,\n    }\n}\n")
         && writeFile(QStringLiteral("crates/victory-formats/Cargo.toml"), "[package]\nname = \"victory-formats\"\n")
         && writeFile(QStringLiteral("crates/victory-formats/src/bcpack-tables.bin"), QByteArray());
 }
@@ -272,6 +272,11 @@ void TestCustomRunner::localRunnerUsesTheBinaryItsCargoDeclares()
     const QByteArray toml = "[package]\nname = \"victory\"\n\n[[bin]]\nname = \"whiplash-nvidia\"\npath = \"src/main.rs\"\n";
     QCOMPARE(manifest.write(toml), toml.size());
     manifest.close();
+    QFile mainRs(QDir(dir.path()).filePath(QStringLiteral("apps/victory/src/main.rs")));
+    QVERIFY(mainRs.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    const QByteArray cli = "enum Cli { Play { game: String }, Warm { paths: Vec<String> } }\n";
+    QCOMPARE(mainRs.write(cli), cli.size());
+    mainRs.close();
     QJsonObject data{{QStringLiteral("needsTables"), false}, {QStringLiteral("precache"), QStringLiteral("warm")}, {QStringLiteral("play"), true}};
     const auto spec = CustomRunner::victoryLocal(QStringLiteral("Whiplash (NVIDIA)"), dir.path(), data);
     QVERIFY(spec);
@@ -281,6 +286,21 @@ void TestCustomRunner::localRunnerUsesTheBinaryItsCargoDeclares()
     const QStringList& step = spec->buildSteps.first();
     QCOMPARE(step.value(step.indexOf(QStringLiteral("-p")) + 1), QStringLiteral("victory"));
     QCOMPARE(step.value(step.indexOf(QStringLiteral("--bin")) + 1), QStringLiteral("whiplash-nvidia"));
+    QVERIFY(spec->runtimeFetchArgs.isEmpty()); // Whiplash has no getter
+    QVERIFY(spec->runtimeFetchFromNuget);
+    const QByteArray withGetter = "[package]\nname = \"victory\"\n\n[[bin]]\nname = \"whiplash-nvidia\"\n"
+                                  "path = \"src/main.rs\"\n\nGetD3d12,\n";
+    QVERIFY(manifest.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    QCOMPARE(manifest.write(withGetter), withGetter.size());
+    manifest.close();
+    QVERIFY(mainRs.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    const QByteArray cliWithGetter = "enum Cli { Play { game: String }, Warm { paths: Vec<String> }, GetD3d12 }\n";
+    QCOMPARE(mainRs.write(cliWithGetter), cliWithGetter.size());
+    mainRs.close();
+    const auto getter = CustomRunner::victoryLocal(QStringLiteral("Whiplash (NVIDIA)"), dir.path(), data);
+    QVERIFY(getter);
+    QVERIFY(getter->runtimeFetchArgs.contains(QStringLiteral("get-d3d12")));
+    QVERIFY(!getter->runtimeFetchFromNuget);
 }
 
 void TestCustomRunner::pinSurvivesRestartWithoutChangingRecommendations()
@@ -975,7 +995,7 @@ void TestCustomRunner::localRunnerDescriptionIsEditableAndSurvivesRestart()
     QVERIFY(writeFile(QStringLiteral("Cargo.lock"), "# lock\n"));
     QVERIFY(writeFile(QStringLiteral("apps/victory/Cargo.toml"), "[package]\nname = \"victory\"\n"));
     QVERIFY(writeFile(QStringLiteral("apps/victory/src/main.rs"),
-                       "fn main() {\n    enum Cli {\n        Play { game: String },\n        Warm { paths: Vec<String> },\n    }\n}\n"));
+                       "fn main() {\n    enum Cli {\n        Play { game: String },\n        Warm { paths: Vec<String> },\n        GetD3d12,\n    }\n}\n"));
     QVERIFY(writeFile(QStringLiteral("crates/victory-formats/Cargo.toml"), "[package]\nname = \"victory-formats\"\n"));
     QVERIFY(writeFile(QStringLiteral("crates/victory-formats/src/bcpack-tables.bin"), QByteArray()));
     QJsonObject data{{QStringLiteral("needsTables"), false},
@@ -1056,7 +1076,7 @@ void TestCustomRunner::rebuildInstalledCustomRunnerInPlace()
     QVERIFY(writeFile(QStringLiteral("Cargo.lock"), "# lock\n"));
     QVERIFY(writeFile(QStringLiteral("apps/victory/Cargo.toml"), "[package]\nname = \"victory\"\n"));
     QVERIFY(writeFile(QStringLiteral("apps/victory/src/main.rs"),
-                       "fn main() {\n    enum Cli {\n        Play { game: String },\n        Warm { paths: Vec<String> },\n    }\n}\n"));
+                       "fn main() {\n    enum Cli {\n        Play { game: String },\n        Warm { paths: Vec<String> },\n        GetD3d12,\n    }\n}\n"));
     QVERIFY(writeFile(QStringLiteral("crates/victory-formats/Cargo.toml"), "[package]\nname = \"victory-formats\"\n"));
     QVERIFY(writeFile(QStringLiteral("crates/victory-formats/src/bcpack-tables.bin"), QByteArray()));
     QJsonObject data{{QStringLiteral("needsTables"), false},

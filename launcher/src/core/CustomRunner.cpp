@@ -286,9 +286,6 @@ std::optional<RunnerSpec> victoryLocal(const QString& name, const QString& dir, 
     // 6.5 and refuses the translated pipelines. Declaring it warns on the card and makes
     // installs, rebuilds and moves carry a placed copy forward.
     spec.runtimeFile = QStringLiteral("D3D12/D3D12Core.dll");
-    spec.runtimeFetchArgs = {QStringLiteral("get-d3d12")};
-    spec.runtimeHint = QStringLiteral("Run victory.exe get-d3d12 in the D3D12 folder named above, or put Microsoft's D3D12Core.dll there. "
-                                      "The fork's getter fetches the Agility SDK version it was tested with.");
     spec.toolchains = {QStringLiteral("msvc"), QStringLiteral("rust")};
     const LocalBuild build = readLocalBuild(dir);
     if (source.value(QStringLiteral("needsTables")).toBool()) {
@@ -300,6 +297,18 @@ std::optional<RunnerSpec> victoryLocal(const QString& name, const QString& dir, 
                         QStringLiteral("-p"), build.package, QStringLiteral("--bin"), build.binary}};
     spec.executable = build.binary + QStringLiteral(".exe");
     spec.artifacts = {{QStringLiteral("x86_64-pc-windows-msvc/release/") + spec.executable, spec.executable}};
+    const auto localContract = readLocalContract(dir);
+    if (localContract && localContract->getD3d12) {
+        spec.runtimeFetchArgs = {QStringLiteral("get-d3d12")};
+        spec.runtimeHint = QStringLiteral("Run %1 get-d3d12 in the D3D12 folder named above, or put Microsoft's D3D12Core.dll there. "
+                                          "The fork's getter fetches the Agility SDK version it was tested with.").arg(spec.executable);
+    } else {
+        // Whiplash and older forks only document manual placement; the launcher fetches the same
+        // SDK itself instead of telling the user to do it by hand.
+        spec.runtimeFetchFromNuget = true;
+        spec.runtimeHint = QStringLiteral("The launcher fetches Microsoft's D3D12 Agility SDK into the D3D12 folder named above on Windows 10. "
+                                          "If that fails, put Microsoft's D3D12Core.dll there by hand.");
+    }
     spec.cacheDir = QStringLiteral("{runnerDir}/cache");
     spec.environment = {{QStringLiteral("VICTORY_CONFIG"), QStringLiteral("{runnerDir}/data/victory.toml")},
                         {QStringLiteral("VICTORY_CACHE_DIR"), spec.cacheDir},
@@ -350,6 +359,8 @@ std::optional<LocalContract> readLocalContract(const QString& dir)
     const QByteArray source = mainRs.readAll();
     LocalContract contract;
     contract.play = launchCommand(source) == QLatin1String("play");
+    static const QRegularExpression getter(QStringLiteral(R"(\bget[-_]?d3d12\b)"), QRegularExpression::CaseInsensitiveOption);
+    contract.getD3d12 = getter.match(QString::fromUtf8(source)).hasMatch();
     contract.precache = precacheContract(source);
     return contract;
 }

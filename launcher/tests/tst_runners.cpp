@@ -750,7 +750,9 @@ void TestRunners::runnerRuntimeOnWindows10()
     const RunnerSpec* m = Runners::find(QStringLiteral("mandy"));
     const RunnerSpec* lite = Runners::find(QStringLiteral("victory-lite"));
     const RunnerSpec* nv = Runners::find(QStringLiteral("victory-nvidia"));
-    QVERIFY(m && lite && nv);
+    const RunnerSpec* wa = Runners::find(QStringLiteral("whiplash-amd"));
+    const RunnerSpec* wn = Runners::find(QStringLiteral("whiplash-nvidia"));
+    QVERIFY(m && lite && nv && wa && wn);
     QCOMPARE(m->runtimeFile, QStringLiteral("D3D12/D3D12Core.dll"));
     QVERIFY(!m->runtimeHint.isEmpty());
     QCOMPARE(lite->runtimeFile, QStringLiteral("D3D12/D3D12Core.dll"));
@@ -758,6 +760,12 @@ void TestRunners::runnerRuntimeOnWindows10()
     QCOMPARE(nv->runtimeFile, QStringLiteral("D3D12/D3D12Core.dll"));
     QCOMPARE(nv->runtimeFetchArgs, (QStringList{QStringLiteral("get-d3d12")}));
     QVERIFY(nv->runtimeHint.contains(QStringLiteral("get-d3d12")));
+    for (const RunnerSpec* w : {wa, wn}) {
+        QCOMPARE(w->runtimeFile, QStringLiteral("D3D12/D3D12Core.dll"));
+        QVERIFY(w->runtimeFetchFromNuget);
+        QVERIFY(w->runtimeFetchArgs.isEmpty());
+        QVERIFY(w->runtimeHint.contains(QStringLiteral("launcher fetches")));
+    }
 
     const QByteArray oldBuild = qgetenv("XSEMU_WINDOWS_BUILD");
     const auto restore = qScopeGuard([&] {
