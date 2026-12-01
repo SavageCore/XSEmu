@@ -682,6 +682,19 @@ bool RunnerInstall::copyPlacedRuntime(const RunnerSpec& spec, const QString& old
     return true;
 }
 
+bool RunnerInstall::ensurePlacedRuntime(const RunnerSpec& spec)
+{
+    if (spec.runtimeFile.isEmpty())
+        return false;
+    const QString placed = QDir(spec.installDir()).filePath(spec.runtimeFile);
+    if (QFileInfo::exists(placed))
+        return true;
+    if (!Runners::onWindows10())
+        return false;
+    copyPlacedRuntime(spec, spec.installDir() + QStringLiteral(".old"));
+    return QFileInfo::exists(placed);
+}
+
 void RunnerInstall::fetchNugetRuntime(const QString& stagingDir)
 {
     const QString version = QString::fromLatin1(kD3d12Version);

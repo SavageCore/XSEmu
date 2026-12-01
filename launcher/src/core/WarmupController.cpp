@@ -7,6 +7,7 @@
 #include "ProcessTree.h"
 #include "ProgressParsers.h"
 #include "Runner.h"
+#include "RunnerInstall.h"
 #include "RunnerManager.h"
 #include "LaunchConfig.h"
 
@@ -104,6 +105,10 @@ QString WarmupController::checkStart(const Game& forGame) const
             if (const QString program = m_runners->status(spec.id).executable; !QFileInfo::exists(program))
                 return QStringLiteral("%1 was not found at %2.").arg(spec.name, QDir::toNativeSeparators(program));
         }
+        // An update from before the carry, or a crash between the swap and the copy, can leave
+        // app/ without the runtime the kept rollback copy still has: put it back now, offline,
+        // instead of refusing a pre-cache that would then succeed.
+        RunnerInstall::ensurePlacedRuntime(spec);
         if (const QString why = spec.runtimeProblem(); !why.isEmpty())
             return why;
         if (!spec.supportsPrecache())

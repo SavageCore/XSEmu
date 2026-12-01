@@ -56,6 +56,12 @@ public:
     // folder keeps its copy, because the replaced program is kept for a rollback. False when a copy
     // failed, so the caller can leave the old folder alone rather than delete the only copy.
     static bool copyPlacedRuntime(const RunnerSpec& spec, const QString& oldInstallDir);
+    // Puts the runtime back from the copy kept for a rollback (<installDir>.old) when the installed
+    // copy lost it: an update from before the carry, a crash between the swap and the copy, or a
+    // deleted file. Warm-up and launch call this before refusing on a missing runtime, so the repair
+    // is silent and offline. True when the runtime is in place afterwards; when false the caller
+    // keeps its missing-runtime message.
+    static bool ensurePlacedRuntime(const RunnerSpec& spec);
 
 signals:
     void progressChanged();

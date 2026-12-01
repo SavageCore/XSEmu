@@ -72,6 +72,7 @@ private slots:
     void installsStandaloneExecutable();
     void reinstallKeepsPlacedRuntime();
     void copyPlacedRuntimeCoversARebuildElsewhere();
+    void ensurePlacedRuntimeRestoresFromRollbackCopy();
 #ifdef Q_OS_LINUX
     void rejectsDownloadWriteFailure();
 #endif
@@ -1093,6 +1094,45 @@ void TestRunners::copyPlacedRuntimeCoversARebuildElsewhere()
     RunnerInstall::copyPlacedRuntime(spec, oldDir);
     QVERIFY(QFileInfo::exists(carried));
     QVERIFY(QFileInfo::exists(placed));
+    QDir(spec.dataDir()).removeRecursively();
+}
+
+void TestRunners::ensurePlacedRuntimeRestoresFromRollbackCopy()
+{
+    // Warm-up and launch refuse on Windows 10 without the runtime, so the heal runs first.
+    const QByteArray oldBuild = qgetenv("XSEMU_WINDOWS_BUILD");
+    const auto restoreBuild = qScopeGuard([&] {
+        if (oldBuild.isEmpty())
+            qunsetenv("XSEMU_WINDOWS_BUILD");
+        else
+            qputenv("XSEMU_WINDOWS_BUILD", oldBuild);
+    });
+    qputenv("XSEMU_WINDOWS_BUILD", "19045");
+
+    RunnerSpec spec = *Runners::find(QStringLiteral("victory-nvidia"));
+    spec.id = QStringLiteral("ensure-runtime-fixture");
+    spec.runtimeFile = QStringLiteral("D3D12/D3D12Core.dll");
+    const QString placed = QDir(spec.installDir()).filePath(spec.runtimeFile);
+    // an update from before the carry: the installed copy lost the runtime, while the kept
+    // rollback copy still has it
+    const QString kept = QDir(spec.installDir() + QStringLiteral(".old")).filePath(spec.runtimeFile);
+    QVERIFY(QDir().mkpath(QFileInfo(kept).path()));
+    QFile dll(kept);
+    QVERIFY(dll.open(QIODevice::WriteOnly));
+    dll.write("a stand-in, not Microsoft's file");
+    dll.close();
+    QVERIFY(QDir().mkpath(spec.installDir()));
+    QVERIFY(!QFileInfo::exists(placed));
+
+    QVERIFY(RunnerInstall::ensurePlacedRuntime(spec));
+    QVERIFY(QFileInfo::exists(placed));
+    QVERIFY(QFileInfo::exists(kept)); // the kept copy stays for a rollback
+
+    // already in place: nothing to do; nowhere to copy from: false
+    QVERIFY(RunnerInstall::ensurePlacedRuntime(spec));
+    QVERIFY(QFile::remove(placed));
+    QDir(spec.installDir() + QStringLiteral(".old")).removeRecursively();
+    QVERIFY(!RunnerInstall::ensurePlacedRuntime(spec));
     QDir(spec.dataDir()).removeRecursively();
 }
 
