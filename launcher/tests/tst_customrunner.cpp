@@ -1142,6 +1142,14 @@ void TestCustomRunner::rebuildPrecacheRunsEveryStep()
     QVERIFY(dir.isValid());
     const QByteArray oldPath = qgetenv("PATH");
     const auto restore = qScopeGuard([&] { qputenv("PATH", oldPath); });
+    const QByteArray oldBuild = qgetenv("XSEMU_WINDOWS_BUILD");
+    const auto restoreBuild = qScopeGuard([&] {
+        if (oldBuild.isEmpty())
+            qunsetenv("XSEMU_WINDOWS_BUILD");
+        else
+            qputenv("XSEMU_WINDOWS_BUILD", oldBuild);
+    });
+    qputenv("XSEMU_WINDOWS_BUILD", "19045");
     QStandardPaths::setTestModeEnabled(true);
     qputenv("XSEMU_LAUNCHER_DATA", dir.filePath(QStringLiteral("launcher")).toUtf8());
     qputenv("XSEMU_RUNNERS_DIR", dir.filePath(QStringLiteral("runners")).toUtf8());
